@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { Screen } from '../components/Screen'
 import { sfx } from '../game/sfx'
 import { LIMITS, RULES, type ClientMsg, type RoomView } from '../shared/protocol'
-import { inviteLink } from './connection'
+import { inviteLink, tvLink } from './connection'
 
 const initials = (name: string) =>
   name
@@ -122,6 +122,9 @@ export function RoomLobby({ view, send, onLeave }: { view: RoomView; send: (m: C
             😈 <b>Double Agent is on.</b> One of you is secretly playing the AI's side and wins if the room votes them out.
           </p>
         )}
+        <p className="muted small tv-hint">
+          📺 Got a TV or laptop? Open <b>{tvLink(view.code).replace(/^https?:\/\//, '')}</b> on it to show the game on the big screen.
+        </p>
         {view.audienceCount > 0 && <p className="muted small">👀 {view.audienceCount} watching. They'll get a seat next game if there's room.</p>}
       </div>
 

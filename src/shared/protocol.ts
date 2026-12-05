@@ -120,6 +120,8 @@ export interface YouView {
   audience: boolean
   /** You're the secret Double Agent: get yourself voted out as an AI. */
   doubleAgent: boolean
+  /** This connection is a shared TV / big screen, not a player. */
+  display: boolean
 }
 
 export interface RoomView {
@@ -161,8 +163,8 @@ export interface RoomView {
 }
 
 export type ClientMsg =
-  | { t: 'create'; name: string; mode: RoomMode; difficulty?: Difficulty }
-  | { t: 'join'; code: string; name: string }
+  | { t: 'create'; name: string; mode: RoomMode; difficulty?: Difficulty; display?: boolean }
+  | { t: 'join'; code: string; name: string; display?: boolean }
   | { t: 'resume'; code: string; token: string }
   | { t: 'start' }
   | { t: 'settings'; difficulty?: Difficulty; doubleAgent?: boolean }

@@ -98,9 +98,10 @@ wss.on('connection', (ws) => {
       if (session) return
       const mode = msg.mode === 'solo' ? 'solo' : 'party'
       const difficulty: Difficulty = msg.difficulty === 'hard' ? 'hard' : 'normal'
+      const display = msg.display === true && mode === 'party'
       const room = new Room(newCode(), mode, difficulty)
       rooms.set(room.code, room)
-      const p = room.addPlayer(msg.name, ws)
+      const p = room.addPlayer(msg.name, ws, display)
       if (typeof p === 'string') return send(ws, { t: 'error', message: p, fatal: true })
       sessions.set(ws, { room, playerId: p.id })
       if (mode === 'solo') room.handle(p, { t: 'start' })
@@ -112,7 +113,7 @@ wss.on('connection', (ws) => {
       if (session) return
       const room = rooms.get(cleanText(msg.code, 8).toUpperCase())
       if (!room || room.mode !== 'party') return send(ws, { t: 'error', message: 'No room with that code. Check it and try again.', fatal: true })
-      const p = room.addPlayer(msg.name, ws)
+      const p = room.addPlayer(msg.name, ws, msg.display === true)
       if (typeof p === 'string') return send(ws, { t: 'error', message: p, fatal: true })
       sessions.set(ws, { room, playerId: p.id })
       room.broadcast()

@@ -52,6 +52,8 @@ interface Player {
   joinedAt: number
   /** Watching without a seat: joined mid-game or the room was full. */
   audience: boolean
+  /** A shared TV screen: shows the game, never plays. */
+  display: boolean
 }
 
 type SeatKind = 'human' | 'ai' | 'filler'
@@ -144,7 +146,15 @@ export class Room {
 
   // ----- connection management -----
 
-  addPlayer(name: string, socket: WebSocket): Player | string {
+  addPlayer(name: string, socket: WebSocket, display = false): Player | string {
+    if (display) {
+      if (this.mode !== 'party') return 'Only friend rooms can be shown on a TV.'
+      if ([...this.players.values()].filter((p) => p.display).length >= 4) return 'Too many screens on this room.'
+      const p: Player = { id: id(), token: token(), name: 'TV', socket, seatId: null, joinedAt: Date.now(), audience: false, display: true }
+      this.players.set(p.id, p)
+      this.touch()
+      return p
+    }
     if (this.mode === 'solo' && this.players.size >= 1) return 'This room is full.'
     // Late arrivals and overflow watch as the audience.
     const audience = this.mode === 'party' && (this.phase !== 'lobby' || this.seatedPlayers().length >= LIMITS.maxPlayers)
@@ -152,9 +162,9 @@ export class Room {
     const clean = cleanText(name, LIMITS.nameMax) || 'Player'
     let unique = clean
     let n = 2
-    const taken = () => [...this.players.values()].some((p) => p.name.toLowerCase() === unique.toLowerCase())
+    const taken = () => [...this.players.values()].some((p) => !p.display && p.name.toLowerCase() === unique.toLowerCase())
     while (taken()) unique = `${clean} ${n++}`
-    const p: Player = { id: id(), token: token(), name: unique, socket, seatId: null, joinedAt: Date.now(), audience }
+    const p: Player = { id: id(), token: token(), name: unique, socket, seatId: null, joinedAt: Date.now(), audience, display: false }
     this.players.set(p.id, p)
     if (!this.hostId && !audience) this.hostId = p.id
     this.touch()
@@ -174,7 +184,8 @@ export class Room {
     for (const p of this.players.values()) {
       if (p.socket === socket) {
         p.socket = null
-        if (this.phase === 'lobby') this.players.delete(p.id)
+        // A TV keeps its place so it can reconnect after a refresh.
+        if (this.phase === 'lobby' && !p.display) this.players.delete(p.id)
       }
     }
     this.ensureHost()
@@ -198,7 +209,7 @@ export class Room {
 
   /** Players with a seat (or waiting for one), not the audience. */
   seatedPlayers() {
-    return [...this.players.values()].filter((p) => !p.audience)
+    return [...this.players.values()].filter((p) => !p.audience && !p.display)
   }
 
   audienceCount() {
@@ -220,6 +231,7 @@ export class Room {
 
   handle(p: Player, msg: ClientMsg) {
     this.touch()
+    if (p.display && msg.t !== 'leave') return
     const isHost = p.id === this.hostId
     switch (msg.t) {
       case 'start':
@@ -278,7 +290,7 @@ export class Room {
 
   private startGame() {
     // Players who dropped out of the lobby don't get a seat.
-    for (const p of [...this.players.values()]) if (!p.socket) this.players.delete(p.id)
+    for (const p of [...this.players.values()]) if (!p.socket && !p.display) this.players.delete(p.id)
     const players = this.seatedPlayers()
     const humanSeats = this.mode === 'party' ? players.length : 0
     // At most 2 AIs, and never more AIs than real players.
@@ -648,6 +660,7 @@ export class Room {
     if (this.phase !== 'vote' || typeof seatId !== 'string') return
     const target = this.seats.find((s) => s.id === seatId)
     if (!target?.alive || target.id === p.seatId) return
+    if (p.display) return
     if (!this.voters().includes(p)) {
       // The audience and players who are out vote just for fun.
       if (this.mode === 'party') {
@@ -793,6 +806,7 @@ export class Room {
     this.epoch++
     let seated = 0
     for (const p of [...this.players.values()].sort((a, b) => Number(a.audience) - Number(b.audience) || a.joinedAt - b.joinedAt)) {
+      if (p.display) continue
       if (!p.socket) {
         this.players.delete(p.id)
         continue
@@ -857,6 +871,7 @@ export class Room {
         vote: this.votes.get(p.id) ?? this.audienceVotes.get(p.id) ?? null,
         audience: p.audience,
         doubleAgent: !!mySeat?.doubleAgent,
+        display: p.display,
       },
       lobby: this.seatedPlayers().map((x) => ({ id: x.id, name: x.name, isHost: x.id === this.hostId, connected: !!x.socket })),
       seats: this.seats.map((s) => ({

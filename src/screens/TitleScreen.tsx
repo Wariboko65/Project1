@@ -17,11 +17,13 @@ export function TitleScreen({
   onQuick,
   onParty,
   onHowTo,
+  onTv,
 }: {
   onDaily: () => void
   onQuick: () => void
   onParty: () => void
   onHowTo: () => void
+  onTv: () => void
 }) {
   const stats = useMemo(loadStats, [])
   const playedToday = stats.lastDaily === todayKey()
@@ -122,6 +124,15 @@ export function TitleScreen({
           }}
         >
           How to play
+        </button>
+        <button
+          className="link-btn"
+          onClick={() => {
+            sfx.tap()
+            onTv()
+          }}
+        >
+          📺 Play on a TV
         </button>
       </motion.div>
 

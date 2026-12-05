@@ -1,15 +1,13 @@
 import { AnimatePresence, motion, useAnimationControls } from 'framer-motion'
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Avatar } from '../components/Avatar'
-import { AnswerFeed, Hud, QuestionCard, RevealOverlay, SuspectStrip, VoteDock, type FeedItem, type SeatLike } from '../components/GameParts'
+import { AnswerFeed, Hud, QuestionCard, RevealOverlay, SuspectStrip, VoteDock, type SeatLike } from '../components/GameParts'
 import { sfx } from '../game/sfx'
 import { LIMITS, TIMING, type ClientMsg, type RoomView } from '../shared/protocol'
 import { useTicker } from './connection'
+import { DETECTIVE, chatFeed } from './feed'
 
-const PER = TIMING.perAnswerRevealMs
 
-/** Stands in for you in solo games, where you ask questions but have no seat. */
-const DETECTIVE: SeatLike = { id: 'detective', name: 'You', color: '#E5E7EB', face: { eyes: 0, mouth: 0, shape: 0 }, alive: true, revealed: null, isYou: true }
 
 export function OnlinePlay({
   view: v,
@@ -114,38 +112,17 @@ export function OnlinePlay({
   const hudCaught = masking && masking.wasAI ? v.aiCaught - 1 : v.aiCaught
 
   // ----- the chat feed "typing in" -----
-  const answerItems: FeedItem[] = v.answers.map((a) => ({ seatId: a.seatId, text: a.text, key: `a-${v.round}-${a.seatId}` }))
-  const exchangeItems: FeedItem[] = v.exchanges.flatMap((e) => {
-    const asker = e.askerSeatId ?? DETECTIVE.id
-    const targetName = byId[e.targetSeatId]?.name ?? '?'
-    const askerName = e.askerSeatId ? (byId[e.askerSeatId]?.name ?? '?') : 'you'
-    return [
-      { seatId: asker, text: e.question, key: `q-${e.id}`, meta: <>asks {targetName}</>, variant: 'ask' as const },
-      { seatId: e.targetSeatId, text: e.reply, key: `r-${e.id}`, meta: <>replying to {askerName}</>, variant: 'reply' as const },
-    ]
-  })
-  let items: FeedItem[] = []
-  let prefix = 0
-  if (v.phase === 'answer') items = sent && mySeat ? [{ seatId: mySeat.id, text: sent }] : []
-  else if (v.phase === 'grill') items = answerItems
-  else if (v.phase === 'vote' || v.phase === 'reveal') {
-    items = [...answerItems, ...exchangeItems]
-    prefix = answerItems.length
-  }
-  const typingCount = items.length - prefix
-  const lead = v.phase === 'grill' ? 600 : 400
-  const feedStart = (v.feedReadyAt ?? t) - typingCount * PER - lead
-  const typed = Math.max(0, Math.min(typingCount, Math.floor((t - feedStart) / PER)))
-  const animating = v.phase === 'grill' || v.phase === 'vote'
-  const visible = animating && skipped !== phaseKey ? prefix + typed : items.length
-  const feedReady = visible >= items.length
+  const feed = chatFeed(v, byId, t, skipped === phaseKey)
+  const { animating, typingFeed } = feed
+  const items = v.phase === 'answer' ? (sent && mySeat ? [{ seatId: mySeat.id, text: sent }] : []) : feed.items
+  const visible = v.phase === 'answer' ? items.length : feed.visible
+  const feedReady = feed.feedReady
 
   useEffect(() => {
     if (animating && visible > prevVisible.current) sfx.message()
     prevVisible.current = visible
   }, [visible, animating])
 
-  const typingFeed = animating && visible < items.length ? [items[visible].seatId] : []
   useEffect(() => {
     if (typingFeed.length === 0) return
     const id = window.setInterval(() => Math.random() < 0.5 && sfx.key(), 90)

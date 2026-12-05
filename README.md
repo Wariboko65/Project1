@@ -52,6 +52,12 @@ Screen" to install it full-screen with its own icon.
 - **Audience**: anyone who opens the link after the game started (or when the
   room is full) watches and votes for fun. Their picks show on the reveal, and
   they get a seat in the next game if there's room.
+- **📺 TV mode**: open the game on a TV, laptop or projector and tap
+  "Play on a TV" (or go to `/?tv=CODE` to show a room you already made). The
+  big screen shows a QR code and room code to join, the group chat, the
+  interrogation, the reveal and the results, with sound. Everyone still plays
+  on their phones, and the first phone to join is the host. The TV never gets a
+  seat or a vote, and it reconnects by itself if the page is refreshed.
 - **Day streaks**: 🔥 counts the days in a row you've played (any mode).
 - **Share image**: "Share result" sends a picture card plus the emoji text
   where the phone supports it; "Save result image" downloads it.

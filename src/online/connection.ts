@@ -2,8 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ClientMsg, Difficulty, RoomMode, RoomView, ServerMsg } from '../shared/protocol'
 
 export type OnlineIntent =
-  | { kind: 'create'; mode: RoomMode; name: string; difficulty?: Difficulty }
-  | { kind: 'join'; code: string; name: string }
+  | { kind: 'create'; mode: RoomMode; name: string; difficulty?: Difficulty; display?: boolean }
+  | { kind: 'join'; code: string; name: string; display?: boolean }
   | { kind: 'resume'; code: string; token: string }
 
 export type ConnStatus = 'connecting' | 'open' | 'reconnecting' | 'failed' | 'closed'
@@ -14,6 +14,8 @@ export interface StoredSession {
   code: string
   token: string
   mode: RoomMode
+  /** This device is showing the room on a TV. */
+  display?: boolean
 }
 
 export function loadSession(): StoredSession | null {
@@ -56,6 +58,11 @@ export function wakeServer() {
   } catch {
     /* ignore */
   }
+}
+
+/** Opening this on a TV shows the room on the big screen. */
+export function tvLink(code: string): string {
+  return inviteLink(code).replace('?room=', '?tv=')
 }
 
 export function inviteLink(code: string): string {
@@ -111,9 +118,9 @@ export function useRoom(intent: OnlineIntent) {
         const msg: ClientMsg = s
           ? { t: 'resume', code: s.code, token: s.token }
           : intent.kind === 'create'
-            ? { t: 'create', name: intent.name, mode: intent.mode, difficulty: intent.difficulty }
+            ? { t: 'create', name: intent.name, mode: intent.mode, difficulty: intent.difficulty, display: intent.display }
             : intent.kind === 'join'
-              ? { t: 'join', code: intent.code, name: intent.name }
+              ? { t: 'join', code: intent.code, name: intent.name, display: intent.display }
               : { t: 'resume', code: intent.code, token: intent.token }
         socket.send(JSON.stringify(msg))
       }
@@ -127,7 +134,7 @@ export function useRoom(intent: OnlineIntent) {
         }
         if (msg.t === 'room') {
           offset.current = msg.view.serverNow - Date.now()
-          session.current = { code: msg.view.code, token: msg.view.you.token, mode: msg.view.mode }
+          session.current = { code: msg.view.code, token: msg.view.you.token, mode: msg.view.mode, display: msg.view.you.display }
           saveSession(session.current)
           setError(null)
           setView(msg.view)

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { MuteButton } from './components/MuteButton'
 import { newGame, recordResult, score, type Game, type Mode, type Outcome, type Stats } from './game/engine'
 import { OnlineGame } from './online/OnlineGame'
+import { TvEntryScreen, TvGame } from './online/TvGame'
 import { loadSession, wakeServer, type OnlineIntent } from './online/connection'
 import { HowToScreen } from './screens/HowToScreen'
 import { LobbyScreen } from './screens/LobbyScreen'
@@ -19,12 +20,21 @@ type Screen =
   | { name: 'result'; game: Game; outcome: Outcome; points: number; stats: Stats }
   | { name: 'party'; code?: string }
   | { name: 'online'; intent: OnlineIntent; key: number }
+  | { name: 'tvEntry'; code?: string }
+  | { name: 'tv'; intent: OnlineIntent; key: number }
 
 function initialScreen(): Screen {
   const params = new URLSearchParams(location.search)
   const room = params.get('room')
   if (room && /^[a-z]{4}$/i.test(room)) return { name: 'party', code: room.toUpperCase() }
   const session = loadSession()
+  const tv = params.get('tv')
+  if (tv !== null) {
+    if (/^[a-z]{4}$/i.test(tv)) return { name: 'tv', intent: { kind: 'join', code: tv.toUpperCase(), name: 'TV', display: true }, key: Date.now() }
+    if (session?.display) return { name: 'tv', intent: { kind: 'resume', code: session.code, token: session.token }, key: Date.now() }
+    return { name: 'tvEntry' }
+  }
+  if (session?.display) return { name: 'tv', intent: { kind: 'resume', code: session.code, token: session.token }, key: Date.now() }
   if (session) return { name: 'online', intent: { kind: 'resume', code: session.code, token: session.token }, key: Date.now() }
   return { name: 'title' }
 }
@@ -95,6 +105,7 @@ export default function App() {
               onQuick={startOnlineSolo}
               onParty={() => setScreen({ name: 'party' })}
               onHowTo={() => setScreen({ name: 'howto' })}
+              onTv={() => setScreen({ name: 'tvEntry' })}
             />
           )}
           {screen.name === 'howto' && <HowToScreen key="howto" onBack={home} />}
@@ -122,11 +133,15 @@ export default function App() {
               onJoin={(code, name) => setScreen({ name: 'online', intent: { kind: 'join', code, name }, key: Date.now() })}
             />
           )}
+          {screen.name === 'tvEntry' && (
+            <TvEntryScreen key="tvEntry" initialCode={screen.code} onBack={home} onStart={(intent) => setScreen({ name: 'tv', intent, key: Date.now() })} />
+          )}
           {screen.name === 'online' && (
             <OnlineGame key={`online-${screen.key}`} intent={screen.intent} onExit={home} onUnavailable={onlineUnavailable} onRestartSolo={startOnlineSolo} />
           )}
         </AnimatePresence>
       </main>
+      {screen.name === 'tv' && <TvGame key={`tv-${screen.key}`} intent={screen.intent} onExit={home} />}
     </MotionConfig>
   )
 }
