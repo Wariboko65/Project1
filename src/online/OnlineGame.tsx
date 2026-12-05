@@ -20,7 +20,7 @@ export function OnlineGame({
   onRestartSolo: () => void
 }) {
   const room = useRoom(intent)
-  const { view, status, error } = room
+  const { view, status, error, waking } = room
 
   useEffect(() => {
     if (status === 'failed' && !view) onUnavailable()
@@ -53,7 +53,15 @@ export function OnlineGame({
           <i />
           <i />
         </span>
-        <p className="muted">{status === 'failed' ? 'Game server unreachable.' : intent.kind === 'join' ? 'Joining room…' : 'Setting up the room…'}</p>
+        <p className="muted">
+          {status === 'failed'
+            ? 'Game server unreachable.'
+            : waking
+              ? 'Waking up the game server… this can take up to a minute.'
+              : intent.kind === 'join'
+                ? 'Joining room…'
+                : 'Setting up the room…'}
+        </p>
         {status === 'failed' && (
           <motion.button className="btn btn-ghost" whileTap={{ scale: 0.96 }} onClick={exit}>
             Back

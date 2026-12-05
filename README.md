@@ -61,6 +61,19 @@ docker run -p 8787:8787 -e ANTHROPIC_API_KEY=sk-ant-... whos-the-ai
 
 Rooms live in memory, so run a single instance (fine for thousands of players).
 
+### App on Vercel (or any static host), server on Render
+
+Static hosts can't run the game server. To serve the app from Vercel, set this
+environment variable in the Vercel project, then redeploy:
+
+```
+VITE_SERVER_URL=https://your-game.onrender.com
+```
+
+The app then connects to the Render server for Quick play and rooms. It also
+pings the server when it opens, so a sleeping free-plan server starts waking up
+straight away.
+
 ## Code map
 
 | Path | What it does |

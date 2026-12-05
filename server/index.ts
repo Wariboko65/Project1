@@ -28,7 +28,7 @@ const TYPES: Record<string, string> = {
 const server = createServer((req, res) => {
   const url = new URL(req.url ?? '/', 'http://localhost')
   if (url.pathname === '/health') {
-    res.writeHead(200, { 'content-type': 'application/json' })
+    res.writeHead(200, { 'content-type': 'application/json', 'access-control-allow-origin': '*', 'cache-control': 'no-store' })
     res.end(JSON.stringify({ ok: true, rooms: rooms.size, live: LIVE }))
     return
   }

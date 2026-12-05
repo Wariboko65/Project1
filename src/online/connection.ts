@@ -40,6 +40,24 @@ export function serverUrl(): string {
   return `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`
 }
 
+/** The game server's web address (same site unless VITE_SERVER_URL is set). */
+export function serverHttpUrl(): string {
+  const configured = import.meta.env.VITE_SERVER_URL as string | undefined
+  return (configured || location.origin).replace(/\/$/, '')
+}
+
+/**
+ * Free hosting plans put the server to sleep when idle. Poke it as soon as the
+ * app opens so it's awake by the time someone taps "Quick play" or "With friends".
+ */
+export function wakeServer() {
+  try {
+    void fetch(`${serverHttpUrl()}/health`, { mode: 'no-cors', cache: 'no-store' }).catch(() => {})
+  } catch {
+    /* ignore */
+  }
+}
+
 export function inviteLink(code: string): string {
   const base = (import.meta.env.VITE_PUBLIC_URL as string | undefined) ?? `${location.origin}${location.pathname}`
   return `${base.replace(/\/$/, '')}/?room=${code}`
@@ -53,6 +71,7 @@ export function useRoom(intent: OnlineIntent) {
   const [view, setView] = useState<RoomView | null>(null)
   const [status, setStatus] = useState<ConnStatus>('connecting')
   const [error, setError] = useState<{ message: string; fatal: boolean } | null>(null)
+  const [waking, setWaking] = useState(false)
   const ws = useRef<WebSocket | null>(null)
   const session = useRef<StoredSession | null>(intent.kind === 'resume' ? { code: intent.code, token: intent.token, mode: 'party' } : null)
   const offset = useRef(0)
@@ -64,6 +83,10 @@ export function useRoom(intent: OnlineIntent) {
     let attempt = 0
     let retry = 0
     let openTimer = 0
+    const startedAt = Date.now()
+    // Solo play falls back to offline quickly; rooms wait for a sleeping server to wake up.
+    const patient = !(intent.kind === 'create' && intent.mode === 'solo')
+    const PATIENCE_MS = 75_000
 
     const connect = () => {
       if (stopped.current) return
@@ -82,6 +105,7 @@ export function useRoom(intent: OnlineIntent) {
         clearTimeout(openTimer)
         attempt = 0
         everOpened.current = true
+        setWaking(false)
         setStatus('open')
         const s = session.current
         const msg: ClientMsg = s
@@ -122,9 +146,16 @@ export function useRoom(intent: OnlineIntent) {
         clearTimeout(openTimer)
         if (stopped.current) return
         attempt += 1
-        if (!everOpened.current && attempt >= 2) {
-          setStatus('failed')
-          return
+        if (!everOpened.current) {
+          const giveUp = patient ? Date.now() - startedAt > PATIENCE_MS : attempt >= 2
+          if (giveUp) {
+            setStatus('failed')
+            return
+          }
+          if (attempt >= 2) {
+            setWaking(true)
+            if (attempt === 2) wakeServer()
+          }
         }
         if (attempt > 8) {
           setStatus('failed')
@@ -172,7 +203,7 @@ export function useRoom(intent: OnlineIntent) {
   /** Current time on the server's clock. */
   const now = useCallback(() => Date.now() + offset.current, [])
 
-  return { view, status, error, send, leave, now }
+  return { view, status, error, waking, send, leave, now }
 }
 
 /** Re-render on an interval while `active`, for countdowns. */

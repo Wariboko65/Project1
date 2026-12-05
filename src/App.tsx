@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { MuteButton } from './components/MuteButton'
 import { newGame, recordResult, score, type Game, type Mode, type Outcome, type Stats } from './game/engine'
 import { OnlineGame } from './online/OnlineGame'
-import { loadSession, type OnlineIntent } from './online/connection'
+import { loadSession, wakeServer, type OnlineIntent } from './online/connection'
 import { HowToScreen } from './screens/HowToScreen'
 import { LobbyScreen } from './screens/LobbyScreen'
 import { PartyEntryScreen } from './screens/PartyEntryScreen'
@@ -32,6 +32,8 @@ function initialScreen(): Screen {
 export default function App() {
   const [screen, setScreen] = useState<Screen>(initialScreen)
   const [toast, setToast] = useState<string | null>(null)
+
+  useEffect(wakeServer, [])
 
   // Drop ?room= from the address bar once it has been read.
   useEffect(() => {
