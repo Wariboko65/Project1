@@ -247,3 +247,37 @@ ${entries.map((e) => `- ${e.name}: ${e.answer}`).join('\n')}`
     return null
   }
 }
+
+// ---------- Replies for the scripted "human" players ----------
+
+const HUMAN_REPLY_SYSTEM = `You write replies for a scripted HUMAN player in "Who's the AI?", a party game in a group chat.
+This player's answer to the round's question was written by a real person. Someone has now asked them a follow-up. Write the reply that same real person would text back.
+
+- Match the style of their answer exactly: casing, punctuation, slang, length.
+- One short message, usually 2 to 15 words. Specific, a little messy, maybe jokey or defensive.
+- Stay consistent with their answer and make up a plausible small detail if needed.
+- Do NOT be polished, balanced or helpful. No em dashes, no lists, no praise for the question.
+- PG-13. Never mention AI, the game or the other players.
+
+Reply with JSON only: "answer" is the exact message; "tell" is an empty string.`
+
+export async function generateHumanReply(
+  ctx: { question: string; ownAnswer: string; followup: string; styleSamples: string[] },
+  fallback: () => string,
+): Promise<string> {
+  if (!client) return fallback()
+  try {
+    const prompt = `The round's question: ${ctx.question}
+
+Their answer: ${ctx.ownAnswer}
+
+Other real messages from this chat, for vibe:
+${ctx.styleSamples.length ? ctx.styleSamples.map((s) => `- ${s}`).join('\n') : '(none)'}
+
+Someone asks them: ${ctx.followup}`
+    return (await callModel(HUMAN_REPLY_SYSTEM, prompt)).text
+  } catch (err) {
+    logFallback(err)
+    return fallback()
+  }
+}

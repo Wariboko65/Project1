@@ -16,7 +16,7 @@ import {
   type RoomView,
   type ServerMsg,
 } from '../src/shared/protocol.ts'
-import { LIVE, PERSONAS, generateAnswer, generateFollowups, generateReply, type Persona } from './ai.ts'
+import { LIVE, PERSONAS, generateAnswer, generateFollowups, generateHumanReply, generateReply, type Persona } from './ai.ts'
 
 // ---------- helpers ----------
 
@@ -558,7 +558,26 @@ export class Room {
 
     if (target.kind === 'filler') {
       const bank = followup?.human ?? HUMAN_DODGES
-      ex.reply = bank[randomInt(bank.length)]
+      const fromBank = () => bank[randomInt(bank.length)]
+      if (followup || !LIVE) ex.reply = fromBank()
+      else {
+        // A question about their own answer: with live AI, reply in that person's voice
+        // instead of dodging (always dodging would be a giveaway).
+        void generateHumanReply(
+          {
+            question: this.question().prompt,
+            ownAnswer: this.answers.get(target.id)?.text ?? '',
+            followup: question,
+            styleSamples: this.styleSamples.slice(-6),
+          },
+          fromBank,
+        ).then((text) => {
+          if (epoch !== this.epoch || this.phase !== 'grill' || ex.reply !== null) return
+          ex.reply = text
+          this.maybeEndGrill()
+          this.broadcast()
+        })
+      }
     } else if (target.kind === 'ai') {
       const fallback = () => {
         const bank = followup?.ai ?? AI_DODGES
@@ -656,7 +675,8 @@ export class Room {
         const pick = bank[randomInt(bank.length)]
         e.reply = pick.text
         e.tell = pick.tell
-      } else e.reply = '…'
+      } else if (seat?.kind === 'filler') e.reply = HUMAN_DODGES[randomInt(HUMAN_DODGES.length)]
+      else e.reply = '…'
     }
     this.startVote()
   }

@@ -45,6 +45,9 @@ Screen" to install it full-screen with its own icon.
    With live AI on, the suggested questions (marked ✨) are written about what
    each suspect actually said, and the bots ask those too. You can always type
    your own question instead.
+   The scripted human players' answers are human-written, but with live AI on,
+   their replies to questions about their own answer are written by Claude in
+   their voice (with no giveaway), so they don't dodge every question.
 3. **Vote** someone out.
 
 ### Extras
