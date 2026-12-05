@@ -1,20 +1,22 @@
 import { randomBytes, randomInt } from 'node:crypto'
 import type { WebSocket } from 'ws'
-import { HUMAN_PROTESTS, NAMES, PALETTE, QUESTIONS, type Question } from '../src/game/content.ts'
+import { AI_DODGES, FOLLOWUPS, HUMAN_DODGES, HUMAN_PROTESTS, NAMES, PALETTE, QUESTIONS, type Followup, type Question } from '../src/game/content.ts'
 import {
   LIMITS,
   RULES,
   TIMING,
   type ClientMsg,
   type Difficulty,
+  type ExchangeView,
   type FaceView,
+  type GrillView,
   type Phase,
   type RevealView,
   type RoomMode,
   type RoomView,
   type ServerMsg,
 } from '../src/shared/protocol.ts'
-import { LIVE, PERSONAS, generateAnswer, type Persona } from './ai.ts'
+import { LIVE, PERSONAS, generateAnswer, generateReply, type Persona } from './ai.ts'
 
 // ---------- helpers ----------
 
@@ -48,6 +50,8 @@ interface Player {
   socket: WebSocket | null
   seatId: string | null
   joinedAt: number
+  /** Watching without a seat: joined mid-game or the room was full. */
+  audience: boolean
 }
 
 type SeatKind = 'human' | 'ai' | 'filler'
@@ -62,10 +66,22 @@ interface Seat {
   persona: Persona | null
   alive: boolean
   previousAnswers: string[]
+  /** A real player secretly trying to get voted out as an AI. */
+  doubleAgent: boolean
 }
 
 interface Answer {
   text: string
+  tell: string | null
+}
+
+interface Exchange {
+  id: string
+  /** null = the solo detective. */
+  askerSeatId: string | null
+  targetSeatId: string
+  question: string
+  reply: string | null
   tell: string | null
 }
 
@@ -84,6 +100,7 @@ export class Room {
   readonly code: string
   readonly mode: RoomMode
   difficulty: Difficulty
+  doubleAgentMode = false
   players = new Map<string, Player>()
   hostId = ''
   phase: Phase = 'lobby'
@@ -94,13 +111,24 @@ export class Room {
   answers = new Map<string, Answer>()
   answerOrder: string[] = []
   votes = new Map<string, string>()
-  voteOpensAt: number | null = null
+  /** Votes from the audience and from players who are already out. */
+  audienceVotes = new Map<string, string>()
+  feedReadyAt: number | null = null
+  // Interrogation state
+  askQueue: string[] = []
+  askPointer = 0
+  askerSeatIds: string[] = []
+  askDone = new Set<string>()
+  askDeadline: number | null = null
+  suggestions: string[] = []
+  exchanges: Exchange[] = []
   deadline: number | null = null
   deadlineKind: 'hard' | 'bonus' | null = null
   reveal: RevealView | null = null
   history: Elimination[] = []
   styleSamples: string[] = []
   caughtTells: string[] = []
+  doubleAgentWon = false
   outcome: 'win' | 'lose' | null = null
   endReason: 'caught' | 'lives' | 'rounds' | 'no-voters' = 'caught'
   lastActive = Date.now()
@@ -117,16 +145,18 @@ export class Room {
   // ----- connection management -----
 
   addPlayer(name: string, socket: WebSocket): Player | string {
-    if (this.phase !== 'lobby') return 'That game has already started. Ask the host to start a new one.'
-    if (this.players.size >= (this.mode === 'solo' ? 1 : LIMITS.maxPlayers)) return 'This room is full.'
+    if (this.mode === 'solo' && this.players.size >= 1) return 'This room is full.'
+    // Late arrivals and overflow watch as the audience.
+    const audience = this.mode === 'party' && (this.phase !== 'lobby' || this.seatedPlayers().length >= LIMITS.maxPlayers)
+    if (audience && this.audienceCount() >= LIMITS.maxAudience) return 'This room is full.'
     const clean = cleanText(name, LIMITS.nameMax) || 'Player'
     let unique = clean
     let n = 2
     const taken = () => [...this.players.values()].some((p) => p.name.toLowerCase() === unique.toLowerCase())
     while (taken()) unique = `${clean} ${n++}`
-    const p: Player = { id: id(), token: token(), name: unique, socket, seatId: null, joinedAt: Date.now() }
+    const p: Player = { id: id(), token: token(), name: unique, socket, seatId: null, joinedAt: Date.now(), audience }
     this.players.set(p.id, p)
-    if (!this.hostId) this.hostId = p.id
+    if (!this.hostId && !audience) this.hostId = p.id
     this.touch()
     return p
   }
@@ -151,12 +181,13 @@ export class Room {
     // A disconnected voter should not stall the round.
     if (this.phase === 'vote') this.maybeResolveVote()
     if (this.phase === 'answer') this.maybeEndAnswers()
+    if (this.phase === 'grill') this.maybeEndGrill()
     this.broadcast()
   }
 
   leave(p: Player) {
     if (p.socket) p.socket = null
-    if (this.phase === 'lobby' || this.phase === 'over') this.players.delete(p.id)
+    if (this.phase === 'lobby' || this.phase === 'over' || p.audience) this.players.delete(p.id)
     this.ensureHost()
     this.broadcast()
   }
@@ -165,10 +196,19 @@ export class Room {
     return [...this.players.values()].filter((p) => p.socket).length
   }
 
+  /** Players with a seat (or waiting for one), not the audience. */
+  seatedPlayers() {
+    return [...this.players.values()].filter((p) => !p.audience)
+  }
+
+  audienceCount() {
+    return [...this.players.values()].filter((p) => p.audience && p.socket).length
+  }
+
   private ensureHost() {
     const host = this.players.get(this.hostId)
-    if (host?.socket) return
-    const next = [...this.players.values()].filter((p) => p.socket).sort((a, b) => a.joinedAt - b.joinedAt)[0]
+    if (host?.socket && !host.audience) return
+    const next = this.seatedPlayers().filter((p) => p.socket).sort((a, b) => a.joinedAt - b.joinedAt)[0]
     if (next) this.hostId = next.id
   }
 
@@ -185,17 +225,23 @@ export class Room {
       case 'start':
         if (!isHost) return this.error(p, 'Only the host can start the game.')
         if (this.phase !== 'lobby') return
-        if (this.mode === 'party' && this.connectedCount() < LIMITS.minPartyPlayers)
+        if (this.mode === 'party' && this.seatedPlayers().filter((x) => x.socket).length < LIMITS.minPartyPlayers)
           return this.error(p, `You need at least ${LIMITS.minPartyPlayers} players. Share the code!`)
         return this.startGame()
       case 'settings':
-        if (isHost && this.phase === 'lobby' && (msg.difficulty === 'normal' || msg.difficulty === 'hard')) {
-          this.difficulty = msg.difficulty
-          this.broadcast()
-        }
+        if (!isHost || this.phase !== 'lobby') return
+        if (msg.difficulty === 'normal' || msg.difficulty === 'hard') this.difficulty = msg.difficulty
+        if (typeof msg.doubleAgent === 'boolean' && this.mode === 'party') this.doubleAgentMode = msg.doubleAgent
+        this.broadcast()
         return
       case 'answer':
         return this.submitAnswer(p, msg.text)
+      case 'ask':
+        return this.ask(p, msg.seatId, msg.text)
+      case 'skipAsk':
+        return this.skipAsk(p)
+      case 'reply':
+        return this.submitReply(p, msg.id, msg.text)
       case 'vote':
         return this.castVote(p, msg.seatId)
       case 'next':
@@ -233,7 +279,7 @@ export class Room {
   private startGame() {
     // Players who dropped out of the lobby don't get a seat.
     for (const p of [...this.players.values()]) if (!p.socket) this.players.delete(p.id)
-    const players = [...this.players.values()]
+    const players = this.seatedPlayers()
     const humanSeats = this.mode === 'party' ? players.length : 0
     // At most 2 AIs, and never more AIs than real players.
     const aiCount = this.mode === 'solo' ? RULES.maxAI : Math.min(RULES.maxAI, humanSeats)
@@ -266,8 +312,16 @@ export class Room {
       persona: k.kind === 'ai' ? personas[i % personas.length] : null,
       alive: true,
       previousAnswers: [],
+      doubleAgent: false,
     }))
     for (const p of players) p.seatId = this.seats.find((s) => s.playerId === p.id)?.id ?? null
+    if (this.mode === 'party' && this.doubleAgentMode && players.length >= RULES.doubleAgentMinPlayers) {
+      const humans = this.seats.filter((s) => s.kind === 'human')
+      humans[randomInt(humans.length)].doubleAgent = true
+    }
+    this.askQueue = shuffle(this.seats.map((s) => s.id))
+    this.askPointer = 0
+    this.doubleAgentWon = false
 
     this.questionOrder = shuffle(QUESTIONS)
     this.round = 1
@@ -285,8 +339,14 @@ export class Room {
     this.answers.clear()
     this.answerOrder = []
     this.votes.clear()
+    this.audienceVotes.clear()
     this.reveal = null
-    this.voteOpensAt = null
+    this.feedReadyAt = null
+    this.askerSeatIds = []
+    this.askDone.clear()
+    this.askDeadline = null
+    this.suggestions = []
+    this.exchanges = []
     this.deadline = null
     this.deadlineKind = null
     this.setTimer(this.round === 1 ? TIMING.firstIntroMs : TIMING.introMs, () => this.startAnswers())
@@ -358,7 +418,7 @@ export class Room {
     const blocking = pending.filter((s) => s.kind !== 'human' || this.players.get(s.playerId ?? '')?.socket)
     if (blocking.length === 0) {
       for (const s of pending) this.answers.set(s.id, { text: '…', tell: null })
-      this.startVote()
+      this.startGrill()
     }
   }
 
@@ -373,18 +433,204 @@ export class Room {
     this.broadcast()
   }
 
+  // ----- interrogation -----
+
+  private startGrill() {
+    this.clearTimer()
+    const epoch = this.epoch
+    this.phase = 'grill'
+    const alive = this.seats.filter((s) => s.alive)
+    this.answerOrder = shuffle(alive.filter((s) => this.answers.has(s.id)).map((s) => s.id))
+    const now = Date.now()
+    this.feedReadyAt = now + this.answerOrder.length * TIMING.perAnswerRevealMs + 600
+    this.suggestions = shuffle(FOLLOWUPS).slice(0, 3).map((f) => f.q)
+    this.exchanges = []
+    this.askDone.clear()
+
+    if (this.mode === 'solo') {
+      // The detective asks one suspect one question; no clock in solo.
+      this.askerSeatIds = []
+      this.askDeadline = null
+      this.deadline = null
+      this.deadlineKind = null
+      this.broadcast()
+      return
+    }
+
+    // Askers take turns, so over a game everyone gets to question someone.
+    const want = Math.min(alive.length >= 6 ? 3 : 2, alive.length)
+    const picked: string[] = []
+    for (let i = 0; i < this.askQueue.length && picked.length < want; i++) {
+      const sid = this.askQueue[(this.askPointer + i) % this.askQueue.length]
+      if (alive.some((s) => s.id === sid)) picked.push(sid)
+    }
+    const lastIdx = this.askQueue.indexOf(picked[picked.length - 1])
+    this.askPointer = (lastIdx + 1) % this.askQueue.length
+    this.askerSeatIds = picked
+
+    this.askDeadline = this.feedReadyAt + TIMING.askMs
+    this.deadline = this.feedReadyAt + TIMING.grillMs
+    this.deadlineKind = 'hard'
+
+    // Bots ask once they've "read" the chat, at a human-ish moment.
+    for (const sid of picked) {
+      const seat = this.seats.find((s) => s.id === sid)!
+      if (seat.kind === 'human') continue
+      setTimeout(() => {
+        if (epoch !== this.epoch || this.phase !== 'grill') return
+        this.botAsk(seat)
+        this.broadcast()
+      }, this.feedReadyAt - now + 2000 + randomInt(6000))
+    }
+    // Real players who haven't asked by the ask deadline pass their turn.
+    setTimeout(() => {
+      if (epoch !== this.epoch || this.phase !== 'grill') return
+      for (const sid of this.askerSeatIds) {
+        const seat = this.seats.find((s) => s.id === sid)
+        if (seat?.kind === 'human') this.askDone.add(sid)
+      }
+      this.maybeEndGrill()
+      this.broadcast()
+    }, this.askDeadline - now)
+    this.setTimer(this.deadline - now, () => this.endGrill())
+    this.broadcast()
+  }
+
+  private botAsk(seat: Seat) {
+    if (this.askDone.has(seat.id) || !seat.alive) return
+    const targets = this.seats.filter((s) => s.alive && s.id !== seat.id)
+    if (!targets.length) return this.askDone.add(seat.id)
+    const target = targets[randomInt(targets.length)]
+    const used = new Set(this.exchanges.map((e) => e.question))
+    const options = FOLLOWUPS.filter((f) => !used.has(f.q))
+    const f = (options.length ? options : FOLLOWUPS)[randomInt((options.length ? options : FOLLOWUPS).length)]
+    this.addExchange(seat.id, target, f.q)
+  }
+
+  private addExchange(askerSeatId: string | null, target: Seat, question: string) {
+    const epoch = this.epoch
+    const ex: Exchange = { id: id(), askerSeatId, targetSeatId: target.id, question, reply: null, tell: null }
+    this.exchanges.push(ex)
+    this.askDone.add(askerSeatId ?? 'solo')
+    const followup: Followup | undefined = FOLLOWUPS.find((f) => f.q === question)
+
+    if (target.kind === 'filler') {
+      const bank = followup?.human ?? HUMAN_DODGES
+      ex.reply = bank[randomInt(bank.length)]
+    } else if (target.kind === 'ai') {
+      const fallback = () => {
+        const bank = followup?.ai ?? AI_DODGES
+        const pick = bank[randomInt(bank.length)]
+        return { text: pick.text, tell: pick.tell }
+      }
+      void generateReply(
+        {
+          question: this.question().prompt,
+          persona: target.persona ?? PERSONAS[0],
+          difficulty: this.difficulty,
+          styleSamples: this.styleSamples.slice(-8),
+          caughtTells: this.caughtTells.slice(-4),
+          previousAnswers: target.previousAnswers.slice(-3),
+          followup: question,
+          ownAnswer: this.answers.get(target.id)?.text ?? '',
+        },
+        fallback,
+      ).then((res) => {
+        if (epoch !== this.epoch || this.phase !== 'grill' || ex.reply !== null) return
+        ex.reply = res.text
+        ex.tell = res.tell
+        this.maybeEndGrill()
+        this.broadcast()
+      })
+    }
+    this.maybeEndGrill()
+  }
+
+  private ask(p: Player, seatId: unknown, raw: unknown) {
+    if (this.phase !== 'grill' || typeof seatId !== 'string') return
+    const key = this.mode === 'solo' ? 'solo' : p.seatId
+    if (!key || this.askDone.has(key)) return
+    if (this.mode === 'party' && !this.askerSeatIds.includes(key)) return
+    const target = this.seats.find((s) => s.id === seatId)
+    if (!target?.alive || target.id === p.seatId) return
+    const text = cleanText(raw, LIMITS.questionMax)
+    if (!text) return
+    this.addExchange(this.mode === 'solo' ? null : key, target, text)
+    this.broadcast()
+  }
+
+  private skipAsk(p: Player) {
+    if (this.phase !== 'grill') return
+    const key = this.mode === 'solo' ? 'solo' : p.seatId
+    if (!key || (this.mode === 'party' && !this.askerSeatIds.includes(key))) return
+    this.askDone.add(key)
+    this.maybeEndGrill()
+    this.broadcast()
+  }
+
+  private submitReply(p: Player, exId: unknown, raw: unknown) {
+    if (this.phase !== 'grill' || typeof exId !== 'string') return
+    const ex = this.exchanges.find((e) => e.id === exId)
+    if (!ex || ex.reply !== null || ex.targetSeatId !== p.seatId) return
+    const text = cleanText(raw, LIMITS.answerMax)
+    if (!text) return
+    ex.reply = text
+    this.maybeEndGrill()
+    this.broadcast()
+  }
+
+  private isConnectedHuman(seatId: string) {
+    const seat = this.seats.find((s) => s.id === seatId)
+    return seat?.kind === 'human' && !!this.players.get(seat.playerId ?? '')?.socket
+  }
+
+  private maybeEndGrill() {
+    if (this.phase !== 'grill') return
+    const askersPending =
+      this.mode === 'solo'
+        ? !this.askDone.has('solo')
+        : this.askerSeatIds.some((sid) => {
+            if (this.askDone.has(sid)) return false
+            const seat = this.seats.find((s) => s.id === sid)
+            return seat?.kind !== 'human' || this.isConnectedHuman(sid)
+          })
+    const repliesPending = this.exchanges.some((e) => {
+      if (e.reply !== null) return false
+      const seat = this.seats.find((s) => s.id === e.targetSeatId)
+      return seat?.kind !== 'human' || this.isConnectedHuman(e.targetSeatId)
+    })
+    if (!askersPending && !repliesPending) this.endGrill()
+  }
+
+  private endGrill() {
+    if (this.phase !== 'grill') return
+    for (const e of this.exchanges) {
+      if (e.reply !== null) continue
+      const seat = this.seats.find((s) => s.id === e.targetSeatId)
+      if (seat?.kind === 'ai') {
+        // The live reply was too slow: use a scripted one.
+        const f = FOLLOWUPS.find((x) => x.q === e.question)
+        const bank = f?.ai ?? AI_DODGES
+        const pick = bank[randomInt(bank.length)]
+        e.reply = pick.text
+        e.tell = pick.tell
+      } else e.reply = '…'
+    }
+    this.startVote()
+  }
+
   private startVote() {
     this.clearTimer()
     this.phase = 'vote'
-    this.answerOrder = shuffle(this.seats.filter((s) => s.alive && this.answers.has(s.id)).map((s) => s.id))
     const now = Date.now()
-    this.voteOpensAt = now + this.answerOrder.length * TIMING.perAnswerRevealMs + 600
+    // Each interrogation types in as a question, then a reply.
+    this.feedReadyAt = now + this.exchanges.length * 2 * TIMING.perAnswerRevealMs + 400
     if (this.mode === 'party') {
-      this.deadline = this.voteOpensAt + TIMING.voteMsParty
+      this.deadline = this.feedReadyAt + TIMING.voteMsParty
       this.deadlineKind = 'hard'
       this.setTimer(this.deadline - now, () => this.resolveVote())
     } else {
-      this.deadline = this.voteOpensAt + TIMING.voteBonusSolo * 1000
+      this.deadline = this.feedReadyAt + TIMING.voteBonusSolo * 1000
       this.deadlineKind = 'bonus'
     }
     this.broadcast()
@@ -392,7 +638,7 @@ export class Room {
 
   private voters(): Player[] {
     if (this.mode === 'solo') return [...this.players.values()].filter((p) => p.socket)
-    return [...this.players.values()].filter((p) => {
+    return this.seatedPlayers().filter((p) => {
       const seat = this.seats.find((s) => s.id === p.seatId)
       return p.socket && seat?.alive
     })
@@ -400,9 +646,16 @@ export class Room {
 
   private castVote(p: Player, seatId: unknown) {
     if (this.phase !== 'vote' || typeof seatId !== 'string') return
-    if (!this.voters().includes(p)) return
     const target = this.seats.find((s) => s.id === seatId)
     if (!target?.alive || target.id === p.seatId) return
+    if (!this.voters().includes(p)) {
+      // The audience and players who are out vote just for fun.
+      if (this.mode === 'party') {
+        this.audienceVotes.set(p.id, seatId)
+        this.broadcast()
+      }
+      return
+    }
     this.votes.set(p.id, seatId)
     this.maybeResolveVote()
     this.broadcast()
@@ -428,10 +681,19 @@ export class Room {
     const tieBreak = leaders.length > 1
     const chosen = leaders[randomInt(Math.max(1, leaders.length))]
 
-    // Real-human and scripted-human answers teach the AIs how this room talks.
+    const audienceMap = new Map<string, number>()
+    for (const [pid, sid] of this.audienceVotes) {
+      if (this.players.has(pid)) audienceMap.set(sid, (audienceMap.get(sid) ?? 0) + 1)
+    }
+    const audienceTally = [...audienceMap.entries()].map(([seatId, votes]) => ({ seatId, votes })).sort((a, b) => b.votes - a.votes)
+
+    // Real-human and scripted-human messages teach the AIs how this room talks.
+    // (Not the Double Agent's: they're trying to sound like a machine.)
     for (const s of this.seats) {
+      if (!s.alive || s.kind === 'ai' || s.doubleAgent) continue
       const a = this.answers.get(s.id)
-      if (s.alive && s.kind !== 'ai' && a && a.text !== '…') this.styleSamples.push(a.text)
+      if (a && a.text !== '…') this.styleSamples.push(a.text)
+      for (const e of this.exchanges) if (e.targetSeatId === s.id && e.reply && e.reply !== '…') this.styleSamples.push(e.reply)
     }
     this.styleSamples = this.styleSamples.slice(-12)
 
@@ -447,31 +709,38 @@ export class Room {
         final: false,
         tieBreak: false,
         tiedSeatIds: [],
+        doubleAgent: false,
+        audienceTally,
       }
     } else {
       const seat = this.seats.find((s) => s.id === chosen.seatId)!
       seat.alive = false
       const wasAI = seat.kind === 'ai'
       const answer = this.answers.get(seat.id)
+      const replyTell = this.exchanges.find((e) => e.targetSeatId === seat.id && e.tell)?.tell ?? null
+      const tell = answer?.tell ?? replyTell
       if (wasAI) {
-        if (answer?.tell) this.caughtTells.push(answer.tell)
+        if (tell) this.caughtTells.push(tell)
       } else {
         this.lives -= 1
       }
-      const seconds = this.voteOpensAt ? Math.max(0, (Date.now() - this.voteOpensAt) / 1000) : TIMING.voteBonusSolo
+      if (seat.doubleAgent) this.doubleAgentWon = true
+      const seconds = this.feedReadyAt ? Math.max(0, (Date.now() - this.feedReadyAt) / 1000) : TIMING.voteBonusSolo
       this.history.push({ round: this.round, seatId: seat.id, wasAI, seconds })
       const realName = seat.playerId ? (this.players.get(seat.playerId)?.name ?? null) : null
       this.reveal = {
         hung: false,
         seatId: seat.id,
         wasAI,
-        tell: wasAI ? (answer?.tell ?? null) : null,
+        tell: wasAI ? tell : null,
         realName,
         protest: !wasAI && !realName ? HUMAN_PROTESTS[randomInt(HUMAN_PROTESTS.length)] : null,
         tally,
         final: false,
         tieBreak,
         tiedSeatIds: tieBreak ? leaders.map((x) => x.seatId) : [],
+        doubleAgent: seat.doubleAgent,
+        audienceTally,
       }
     }
 
@@ -522,9 +791,16 @@ export class Room {
   private backToLobby() {
     this.clearTimer()
     this.epoch++
-    for (const p of [...this.players.values()]) {
-      if (!p.socket) this.players.delete(p.id)
-      else p.seatId = null
+    let seated = 0
+    for (const p of [...this.players.values()].sort((a, b) => Number(a.audience) - Number(b.audience) || a.joinedAt - b.joinedAt)) {
+      if (!p.socket) {
+        this.players.delete(p.id)
+        continue
+      }
+      p.seatId = null
+      // The audience gets to play next game, while there's room.
+      p.audience = seated >= LIMITS.maxPlayers
+      if (!p.audience) seated++
     }
     this.ensureHost()
     this.phase = 'lobby'
@@ -549,13 +825,15 @@ export class Room {
   // ----- views -----
 
   view(p: Player): RoomView {
-    const showAnswers = this.phase === 'vote' || this.phase === 'reveal'
+    const showAnswers = this.phase === 'grill' || this.phase === 'vote' || this.phase === 'reveal'
+    const showExchanges = this.phase === 'vote' || this.phase === 'reveal'
     const mySeat = this.seats.find((s) => s.id === p.seatId)
     const answering = this.seats.filter((s) => s.alive)
     return {
       code: this.code,
       mode: this.mode,
       difficulty: this.difficulty,
+      doubleAgentMode: this.doubleAgentMode,
       live: LIVE,
       phase: this.phase,
       round: this.round,
@@ -567,7 +845,7 @@ export class Room {
       serverNow: Date.now(),
       deadline: this.deadline,
       deadlineKind: this.deadlineKind,
-      voteOpensAt: this.voteOpensAt,
+      feedReadyAt: this.feedReadyAt,
       you: {
         playerId: p.id,
         token: p.token,
@@ -576,9 +854,11 @@ export class Room {
         seatId: p.seatId,
         alive: mySeat ? mySeat.alive : true,
         answered: mySeat ? this.answers.has(mySeat.id) : false,
-        vote: this.votes.get(p.id) ?? null,
+        vote: this.votes.get(p.id) ?? this.audienceVotes.get(p.id) ?? null,
+        audience: p.audience,
+        doubleAgent: !!mySeat?.doubleAgent,
       },
-      lobby: [...this.players.values()].map((x) => ({ id: x.id, name: x.name, isHost: x.id === this.hostId, connected: !!x.socket })),
+      lobby: this.seatedPlayers().map((x) => ({ id: x.id, name: x.name, isHost: x.id === this.hostId, connected: !!x.socket })),
       seats: this.seats.map((s) => ({
         id: s.id,
         alias: s.alias,
@@ -592,6 +872,13 @@ export class Room {
       answeredCount: answering.filter((s) => this.answers.has(s.id)).length,
       answerNeeded: answering.length,
       answers: showAnswers ? this.answerOrder.map((sid) => ({ seatId: sid, text: this.answers.get(sid)?.text ?? '…' })) : [],
+      grill: this.phase === 'grill' ? this.grillView(p) : null,
+      exchanges: showExchanges
+        ? this.exchanges.map(
+            (e): ExchangeView => ({ id: e.id, askerSeatId: e.askerSeatId, targetSeatId: e.targetSeatId, question: e.question, reply: e.reply ?? '…' }),
+          )
+        : [],
+      audienceCount: this.audienceCount(),
       votesCast: this.votes.size,
       votesNeeded: this.voters().length,
       reveal: this.phase === 'reveal' ? this.reveal : null,
@@ -602,6 +889,10 @@ export class Room {
               reason: this.endReason,
               score: this.score(),
               trail: this.history.map((h) => h.wasAI),
+              doubleAgent: (() => {
+                const da = this.seats.find((s) => s.doubleAgent)
+                return da ? { seatId: da.id, won: this.doubleAgentWon } : null
+              })(),
               lineup: this.seats.map((s) => ({
                 seatId: s.id,
                 alias: s.alias,
@@ -610,9 +901,28 @@ export class Room {
                 kind: s.kind === 'ai' ? 'ai' : 'human',
                 realName: s.playerId ? (this.players.get(s.playerId)?.name ?? null) : null,
                 alive: s.alive,
+                doubleAgent: s.doubleAgent,
               })),
             }
           : null,
+    }
+  }
+
+  private grillView(p: Player): GrillView {
+    const key = this.mode === 'solo' ? 'solo' : p.seatId
+    const youAsk =
+      this.mode === 'solo' ? !this.askDone.has('solo') : !!key && this.askerSeatIds.includes(key) && !this.askDone.has(key)
+    return {
+      askerSeatIds: this.askerSeatIds,
+      youAsk,
+      inbox: this.exchanges
+        .filter((e) => e.reply === null && !!p.seatId && e.targetSeatId === p.seatId)
+        .map((e) => ({ id: e.id, askerSeatId: e.askerSeatId, question: e.question })),
+      suggestions: this.suggestions,
+      askDeadline: this.askDeadline,
+      asked: this.exchanges.length,
+      replied: this.exchanges.filter((e) => e.reply !== null).length,
+      total: this.mode === 'solo' ? 1 : this.askerSeatIds.length,
     }
   }
 

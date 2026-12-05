@@ -2,7 +2,7 @@
 // The server is authoritative: clients send intents, the server sends each
 // player their own view of the room after every change.
 
-export type Phase = 'lobby' | 'intro' | 'answer' | 'vote' | 'reveal' | 'over'
+export type Phase = 'lobby' | 'intro' | 'answer' | 'grill' | 'vote' | 'reveal' | 'over'
 export type RoomMode = 'solo' | 'party'
 export type Difficulty = 'normal' | 'hard'
 
@@ -36,6 +36,32 @@ export interface AnswerView {
   text: string
 }
 
+/** One interrogation: someone asks a suspect a follow-up, the suspect replies. */
+export interface ExchangeView {
+  id: string
+  /** null when the asker is the solo detective (you). */
+  askerSeatId: string | null
+  targetSeatId: string
+  question: string
+  reply: string
+}
+
+/** Your own tasks during the interrogation phase. */
+export interface GrillView {
+  /** Seats picked to ask a question this round. */
+  askerSeatIds: string[]
+  /** True while you still get to ask (or skip). */
+  youAsk: boolean
+  /** Questions waiting for your reply. */
+  inbox: { id: string; askerSeatId: string | null; question: string }[]
+  /** Suggested questions for the asker. */
+  suggestions: string[]
+  askDeadline: number | null
+  asked: number
+  replied: number
+  total: number
+}
+
 export interface RevealView {
   /** No clear majority: nobody leaves this round. */
   hung: boolean
@@ -51,6 +77,10 @@ export interface RevealView {
   /** The top vote was tied, so one of the tied players was picked at random. */
   tieBreak: boolean
   tiedSeatIds: string[]
+  /** The voted-out player was the secret Double Agent. */
+  doubleAgent: boolean
+  /** Votes from the audience and players who are already out. Just for fun. */
+  audienceTally: { seatId: string; votes: number }[]
 }
 
 export interface LineupEntry {
@@ -61,6 +91,7 @@ export interface LineupEntry {
   kind: 'ai' | 'human'
   realName: string | null
   alive: boolean
+  doubleAgent: boolean
 }
 
 export interface ResultView {
@@ -72,6 +103,8 @@ export interface ResultView {
   trail: boolean[]
   /** Why the game ended. */
   reason: 'caught' | 'lives' | 'rounds' | 'no-voters'
+  /** The Double Agent, if this game had one. They win if the room voted them out. */
+  doubleAgent: { seatId: string; won: boolean } | null
 }
 
 export interface YouView {
@@ -83,12 +116,18 @@ export interface YouView {
   alive: boolean
   answered: boolean
   vote: string | null
+  /** Watching and voting for fun, without a seat. */
+  audience: boolean
+  /** You're the secret Double Agent: get yourself voted out as an AI. */
+  doubleAgent: boolean
 }
 
 export interface RoomView {
   code: string
   mode: RoomMode
   difficulty: Difficulty
+  /** Host setting: one real player is secretly the Double Agent. */
+  doubleAgentMode: boolean
   /** True when AI answers are written live by a language model. */
   live: boolean
   phase: Phase
@@ -102,8 +141,8 @@ export interface RoomView {
   /** 'hard' ends the phase; 'bonus' only drains the solo speed bonus. */
   deadline: number | null
   deadlineKind: 'hard' | 'bonus' | null
-  /** When the answers have finished "typing" and voting opens. */
-  voteOpensAt: number | null
+  /** When the chat has finished "typing in" (answers in the grill phase, the interrogations in the vote phase). */
+  feedReadyAt: number | null
   you: YouView
   lobby: LobbyPlayer[]
   seats: SeatView[]
@@ -111,6 +150,10 @@ export interface RoomView {
   answeredCount: number
   answerNeeded: number
   answers: AnswerView[]
+  grill: GrillView | null
+  /** Interrogations, shown from the vote phase on. */
+  exchanges: ExchangeView[]
+  audienceCount: number
   votesCast: number
   votesNeeded: number
   reveal: RevealView | null
@@ -122,8 +165,11 @@ export type ClientMsg =
   | { t: 'join'; code: string; name: string }
   | { t: 'resume'; code: string; token: string }
   | { t: 'start' }
-  | { t: 'settings'; difficulty: Difficulty }
+  | { t: 'settings'; difficulty?: Difficulty; doubleAgent?: boolean }
   | { t: 'answer'; text: string }
+  | { t: 'ask'; seatId: string; text: string }
+  | { t: 'skipAsk' }
+  | { t: 'reply'; id: string; text: string }
   | { t: 'vote'; seatId: string }
   | { t: 'next' }
   | { t: 'again' }
@@ -138,6 +184,8 @@ export const RULES = {
   maxAI: 2,
   /** If the AIs are still hiding after this many rounds, they win. */
   maxRounds: 8,
+  /** The Double Agent role needs at least this many real players. */
+  doubleAgentMinPlayers: 3,
 } as const
 
 export const LIMITS = {
@@ -145,6 +193,8 @@ export const LIMITS = {
   answerMax: 140,
   maxPlayers: 8,
   minPartyPlayers: 2,
+  maxAudience: 100,
+  questionMax: 100,
 } as const
 
 export const TIMING = {
@@ -152,6 +202,9 @@ export const TIMING = {
   firstIntroMs: 5200,
   answerMs: 50_000,
   perAnswerRevealMs: 1000,
+  /** Interrogation: time to pick someone and ask, then time left to reply. */
+  askMs: 25_000,
+  grillMs: 55_000,
   voteMsParty: 40_000,
   voteBonusSolo: 30,
   revealMsParty: 10_000,

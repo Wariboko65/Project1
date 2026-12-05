@@ -108,34 +108,70 @@ function clean(text: string): string {
     .slice(0, 160)
 }
 
+async function callModel(system: string, prompt: string): Promise<{ text: string; tell: string }> {
+  if (!client) throw new Error('offline')
+  const response = await client.beta.messages.create({
+    model: MODEL,
+    max_tokens: 4000,
+    betas: ['server-side-fallback-2026-07-01'],
+    fallbacks: 'default',
+    output_config: {
+      effort: 'low',
+      format: { type: 'json_schema', schema: OUTPUT_SCHEMA },
+    },
+    system,
+    messages: [{ role: 'user', content: prompt }],
+  })
+  if (response.stop_reason === 'refusal') throw new Error('model declined')
+  const block = response.content.find((b) => b.type === 'text')
+  if (!block || block.type !== 'text') throw new Error('no text in response')
+  const parsed = JSON.parse(block.text) as { answer?: unknown; tell?: unknown }
+  const text = typeof parsed.answer === 'string' ? clean(parsed.answer) : ''
+  const tell = typeof parsed.tell === 'string' ? parsed.tell.trim().slice(0, 90) : ''
+  if (!text) throw new Error('empty answer')
+  return { text, tell: tell || 'Just a little too smooth' }
+}
+
+function logFallback(err: unknown) {
+  if (err instanceof Anthropic.RateLimitError) console.warn('[ai] rate limited, using scripted answer')
+  else if (err instanceof Anthropic.APIError) console.warn(`[ai] API error ${err.status}: ${err.message}`)
+  else if ((err as Error).message !== 'offline') console.warn('[ai] falling back to scripted answer:', (err as Error).message)
+}
+
 export async function generateAnswer(ctx: AIContext, fallback: () => { text: string; tell: string }): Promise<GeneratedAnswer> {
   if (!client) return { ...fallback(), source: 'bank' }
   try {
-    const response = await client.beta.messages.create({
-      model: MODEL,
-      max_tokens: 4000,
-      betas: ['server-side-fallback-2026-07-01'],
-      fallbacks: 'default',
-      output_config: {
-        effort: 'low',
-        format: { type: 'json_schema', schema: OUTPUT_SCHEMA },
-      },
-      system: SYSTEM,
-      messages: [{ role: 'user', content: buildPrompt(ctx) }],
-    })
-
-    if (response.stop_reason === 'refusal') throw new Error('model declined')
-    const block = response.content.find((b) => b.type === 'text')
-    if (!block || block.type !== 'text') throw new Error('no text in response')
-    const parsed = JSON.parse(block.text) as { answer?: unknown; tell?: unknown }
-    const text = typeof parsed.answer === 'string' ? clean(parsed.answer) : ''
-    const tell = typeof parsed.tell === 'string' ? parsed.tell.trim().slice(0, 90) : ''
-    if (!text) throw new Error('empty answer')
-    return { text, tell: tell || 'Just a little too smooth', source: 'live' }
+    return { ...(await callModel(SYSTEM, buildPrompt(ctx))), source: 'live' }
   } catch (err) {
-    if (err instanceof Anthropic.RateLimitError) console.warn('[ai] rate limited, using scripted answer')
-    else if (err instanceof Anthropic.APIError) console.warn(`[ai] API error ${err.status}: ${err.message}`)
-    else console.warn('[ai] falling back to scripted answer:', (err as Error).message)
+    logFallback(err)
+    return { ...fallback(), source: 'bank' }
+  }
+}
+
+// ---------- Interrogation replies ----------
+
+export interface ReplyContext extends AIContext {
+  /** The follow-up question someone asked this AI. */
+  followup: string
+  /** What this AI answered to the round's question. */
+  ownAnswer: string
+}
+
+const REPLY_SYSTEM = `${SYSTEM}
+
+This is the interrogation step: another player has just asked you a follow-up question, directly. Reply the way a real person would when put on the spot in a group chat: short, specific, maybe a bit defensive or jokey. If it is about your earlier answer, stay consistent with it. Never refuse with a lecture, never praise the question.`
+
+export async function generateReply(ctx: ReplyContext, fallback: () => { text: string; tell: string }): Promise<GeneratedAnswer> {
+  if (!client) return { ...fallback(), source: 'bank' }
+  try {
+    const prompt = `${buildPrompt(ctx)}
+
+Your answer this round was: ${ctx.ownAnswer}
+
+Someone in the chat now asks you: ${ctx.followup}`
+    return { ...(await callModel(REPLY_SYSTEM, prompt)), source: 'live' }
+  } catch (err) {
+    logFallback(err)
     return { ...fallback(), source: 'bank' }
   }
 }

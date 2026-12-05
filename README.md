@@ -34,6 +34,28 @@ Screen" to install it full-screen with its own icon.
   game always moves on. Voting out a real friend costs a life, and the AIs win
   if they're still hiding after 8 rounds. At the end, the reveal shows who was who.
 
+### Every round online
+
+1. **Answer** the question like you'd text a friend.
+2. **Interrogate**: in Quick play you ask one suspect one follow-up question
+   (type your own or tap a suggestion). With friends, 2–3 players take turns
+   each round to question anyone, and the AIs and scripted players ask too, so
+   asking doesn't give away who's human. If someone asks you, you reply.
+   The questions and replies appear for everyone when voting starts.
+3. **Vote** someone out.
+
+### Extras
+
+- **😈 Double Agent** (host toggle, 3+ players): one real player is secretly
+  told to act like an AI. They win if the room votes them out, and it still
+  costs the room a life.
+- **Audience**: anyone who opens the link after the game started (or when the
+  room is full) watches and votes for fun. Their picks show on the reveal, and
+  they get a seat in the next game if there's room.
+- **Day streaks**: 🔥 counts the days in a row you've played (any mode).
+- **Share image**: "Share result" sends a picture card plus the emoji text
+  where the phone supports it; "Save result image" downloads it.
+
 ## How the AI players work (`server/ai.ts`)
 
 Each AI seat gets a persona (a tired nursing student, a corny dad, a teenager…)

@@ -269,3 +269,101 @@ export const HUMAN_PROTESTS = [
   'ok but do robots have student loans? no? exactly',
   'unbelievable. see you in the next game, detective',
 ]
+
+// ---------- Interrogation round ----------
+
+export interface Followup {
+  q: string
+  /** How real people answered it. */
+  human: string[]
+  /** How the AIs answered it, with what gives them away. */
+  ai: { text: string; tell: string }[]
+}
+
+/** Follow-up questions: suggested to players, and asked by the bots. */
+export const FOLLOWUPS: Followup[] = [
+  {
+    q: 'what did you have for breakfast today?',
+    human: ['nothing. coffee counts right', 'leftover jollof straight from the pot', 'half a banana and regret', 'cereal at 2pm does that count'],
+    ai: [
+      { text: 'Just a quick bowl of oatmeal with some fresh berries, nothing too fancy!', tell: 'A healthy breakfast, described like an ad' },
+      { text: 'I kept it simple today: toast, eggs and a cup of coffee.', tell: 'The most average breakfast possible' },
+    ],
+  },
+  {
+    q: "what's on your lock screen right now?",
+    human: ['my dog mid-sneeze', 'a blurry pic of my nephew', 'the default one i never changed it', 'a screenshot of a meme i forgot about'],
+    ai: [
+      { text: 'A beautiful sunset photo I took on vacation last year.', tell: 'Generic, postcard-perfect detail' },
+      { text: "Honestly just a calming landscape, it helps me feel relaxed when I check my phone!", tell: 'Explained why, like a wellness blog' },
+    ],
+  },
+  {
+    q: 'who was the last person you texted?',
+    human: ['my mum asking if i ate', 'the group chat, which is dead', 'my landlord. not a fun chat', 'my boss. i said "noted"'],
+    ai: [
+      { text: 'A close friend, we were catching up about our weekend plans.', tell: 'A "close friend" with no name or details' },
+      { text: 'My sister! We text pretty much every day about all sorts of things.', tell: 'Wholesome and vague' },
+    ],
+  },
+  {
+    q: 'what time did you wake up today?',
+    human: ['7 then 7:10 then 7:20 then 8', 'like 11 dont judge me', '5am because of the neighbours drilling', 'i havent really been to sleep'],
+    ai: [
+      { text: 'Around 7 AM, which is pretty standard for me on weekdays.', tell: 'Too tidy, "pretty standard for me"' },
+      { text: 'I woke up at 6:30 and felt surprisingly refreshed!', tell: 'Nobody wakes up refreshed' },
+    ],
+  },
+  {
+    q: "what's the last thing you bought?",
+    human: ['phone charger. third one this month', 'suya on the way home', 'a lamp i dont need', 'gum. exciting life'],
+    ai: [
+      { text: 'A new pair of running shoes, I have been wanting to get back into fitness.', tell: 'A self-improvement storyline' },
+      { text: 'Some groceries for the week: vegetables, rice and a few snacks.', tell: 'A shopping list, not a purchase' },
+    ],
+  },
+  {
+    q: 'describe the room you are in right now',
+    human: ['bed. laptop. 4 mugs. dont ask', 'office, someone is microwaving fish', 'on the bus actually', 'bathroom. next question'],
+    ai: [
+      { text: "I'm in my cozy living room with a cup of tea and some soft lighting.", tell: 'Cozy, tea, soft lighting: a stock photo' },
+      { text: 'A small but comfortable bedroom with a desk, a bed and a window.', tell: 'Lists furniture like a hotel listing' },
+    ],
+  },
+  {
+    q: 'what song is stuck in your head?',
+    human: ['that tiktok sound, you know the one', 'baby shark. my kid. please help', 'the jingle from the bank ad', 'nothing, its very quiet up there'],
+    ai: [
+      { text: 'Probably a classic like "Bohemian Rhapsody", it never gets old!', tell: 'The safest song choice in history' },
+      { text: 'Something upbeat from my morning playlist, it really sets the tone.', tell: 'No actual song named' },
+    ],
+  },
+  {
+    q: "what's your most used emoji?",
+    human: ['😭 for everything', 'the skull. always the skull', '👍 because im old apparently', 'i dont use them im a professional'],
+    ai: [
+      { text: 'Probably the smiley face 😊, it keeps conversations friendly!', tell: 'Explains the emoji like a guide' },
+      { text: 'The laughing one 😂, I use it whenever something is funny.', tell: 'Defines what laughing is for' },
+    ],
+  },
+]
+
+/** How real people dodge a question they didn't expect. */
+export const HUMAN_DODGES = [
+  'lol why are you interrogating me',
+  'pass. next question detective',
+  'i refuse to answer on the grounds that its weird',
+  'my phone is on 2% i cant do this rn',
+  'ok thats oddly specific. no comment',
+  'wait why me 😭',
+  'not telling you that, you could be the AI',
+  "hm. honestly can't remember",
+]
+
+/** How the AIs handle a question they didn't expect. */
+export const AI_DODGES = [
+  { text: "That's a great question! I'd say I'm pretty typical in that regard.", tell: 'Praised the question, said nothing' },
+  { text: "Hmm, it's hard to say, it really depends on the day for me!", tell: '"It depends", the classic dodge' },
+  { text: 'Good question! Nothing too exciting to report on that front, honestly.', tell: 'Polite non-answer' },
+  { text: "I'd rather not overshare, but let's just say it's been a normal day!", tell: 'Customer-service tone' },
+]

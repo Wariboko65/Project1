@@ -2,7 +2,7 @@ import { motion } from 'framer-motion'
 import { useMemo } from 'react'
 import { Avatar } from '../components/Avatar'
 import { Screen } from '../components/Screen'
-import { dayNumber, loadStats, todayKey, type Suspect } from '../game/engine'
+import { dayNumber, dayStreak, loadStats, todayKey, type Suspect } from '../game/engine'
 import { PALETTE } from '../game/content'
 import { sfx } from '../game/sfx'
 
@@ -125,17 +125,27 @@ export function TitleScreen({
         </button>
       </motion.div>
 
-      {stats.played > 0 && (
+      {(stats.played > 0 || dayStreak(stats) > 0) && (
         <motion.div className="mini-stats" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 1.1 }}>
-          <span>
-            <b>{stats.played}</b> played
-          </span>
-          <span>
-            <b>{Math.round((stats.wins / stats.played) * 100)}%</b> win
-          </span>
-          <span>
-            <b>{stats.streak}</b> streak
-          </span>
+          {dayStreak(stats) > 0 && (
+            <span className="streak-chip" title={stats.lastPlayedDay === todayKey() ? 'Played today' : 'Play today to keep it going'}>
+              🔥 <b>{dayStreak(stats)}</b> day{dayStreak(stats) === 1 ? '' : 's'}
+              {stats.lastPlayedDay !== todayKey() && <span className="streak-warn"> · play today!</span>}
+            </span>
+          )}
+          {stats.played > 0 && (
+            <>
+              <span>
+                <b>{stats.played}</b> played
+              </span>
+              <span>
+                <b>{Math.round((stats.wins / stats.played) * 100)}%</b> win
+              </span>
+              <span>
+                <b>{stats.streak}</b> win streak
+              </span>
+            </>
+          )}
         </motion.div>
       )}
     </Screen>

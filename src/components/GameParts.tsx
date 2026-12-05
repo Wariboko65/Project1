@@ -142,6 +142,11 @@ export function QuestionCard({ id, round, prompt, big }: { id: string; round: nu
 export interface FeedItem {
   seatId: string
   text: string
+  /** Unique key when one seat has several messages in a round. */
+  key?: string
+  /** Small line above the message, e.g. "asks Nia" or "replying to Ravi". */
+  meta?: ReactNode
+  variant?: 'ask' | 'reply'
 }
 
 export function AnswerFeed({
@@ -184,9 +189,9 @@ export function AnswerFeed({
           const canPick = votable && s.alive && !s.isYou
           return (
             <motion.button
-              key={`${roundKey}-${a.seatId}`}
+              key={a.key ?? `${roundKey}-${a.seatId}`}
               layout
-              className={`bubble-row ${isSel ? 'selected' : ''} ${!s.alive ? 'out' : ''} ${canPick ? 'votable' : ''} ${s.isYou ? 'mine' : ''}`}
+              className={`bubble-row ${a.variant ?? ''} ${isSel ? 'selected' : ''} ${!s.alive ? 'out' : ''} ${canPick ? 'votable' : ''} ${s.isYou ? 'mine' : ''}`}
               initial={{ opacity: 0, y: 16, scale: 0.96 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               transition={{ type: 'spring', stiffness: 420, damping: 30 }}
@@ -200,7 +205,8 @@ export function AnswerFeed({
               <div className="bubble" style={{ ['--accent' as string]: s.color }}>
                 <span className="bubble-name">
                   {s.name}
-                  {s.isYou && <span className="bubble-you"> · you</span>}
+                  {s.isYou && s.name !== 'You' && <span className="bubble-you"> · you</span>}
+                  {a.meta && <span className="bubble-meta"> {a.meta}</span>}
                 </span>
                 <span className="bubble-text">{a.text}</span>
               </div>

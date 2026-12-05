@@ -20,6 +20,7 @@ export function RoomLobby({ view, send, onLeave }: { view: RoomView; send: (m: C
   const host = view.lobby.find((p) => p.isHost)
   const connected = view.lobby.filter((p) => p.connected).length
   const enough = connected >= LIMITS.minPartyPlayers
+  const daAllowed = connected >= RULES.doubleAgentMinPlayers
   const link = inviteLink(view.code)
 
   const invite = async () => {
@@ -112,9 +113,16 @@ export function RoomLobby({ view, send, onLeave }: { view: RoomView; send: (m: C
       <div className="card how-card">
         <p>
           Everyone gets a <b>secret alias</b>, and <b>{Math.min(RULES.maxAI, Math.max(connected, LIMITS.minPartyPlayers))} AIs</b> join the chat pretending to be one of
-          you. Answer like yourself, then vote together to find the machines. Most votes leaves; a tie is settled at random. Catch
-          both AIs within {RULES.maxRounds} rounds to win.
+          you. Answer like yourself, then <b>interrogate</b>: a few players each round get to ask anyone a follow-up question. Vote
+          together to find the machines. Most votes leaves; a tie is settled at random. Catch them all within {RULES.maxRounds} rounds
+          to win.
         </p>
+        {view.doubleAgentMode && daAllowed && (
+          <p className="double-agent-note">
+            😈 <b>Double Agent is on.</b> One of you is secretly playing the AI's side and wins if the room votes them out.
+          </p>
+        )}
+        {view.audienceCount > 0 && <p className="muted small">👀 {view.audienceCount} watching. They'll get a seat next game if there's room.</p>}
       </div>
 
       <div className="lobby-foot">
@@ -136,6 +144,24 @@ export function RoomLobby({ view, send, onLeave }: { view: RoomView; send: (m: C
                 </button>
               ))}
             </div>
+            <button
+              className={`toggle-row ${view.doubleAgentMode && daAllowed ? 'on' : ''}`}
+              role="switch"
+              aria-checked={view.doubleAgentMode && daAllowed}
+              disabled={!daAllowed}
+              onClick={() => {
+                sfx.tap()
+                send({ t: 'settings', doubleAgent: !view.doubleAgentMode })
+              }}
+            >
+              <span className="toggle-text">
+                <b>😈 Double Agent</b>
+                <span className="muted small">
+                  {daAllowed ? 'One player secretly helps the AIs' : `Needs ${RULES.doubleAgentMinPlayers}+ players`}
+                </span>
+              </span>
+              <span className="toggle-knob" aria-hidden />
+            </button>
             <motion.button
               className="btn btn-primary btn-xl"
               whileTap={{ scale: 0.96 }}

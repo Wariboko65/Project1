@@ -3,7 +3,8 @@ import { useEffect, useState } from 'react'
 import { Avatar } from '../components/Avatar'
 import { Confetti } from '../components/Confetti'
 import { Screen } from '../components/Screen'
-import { shareText, type Game, type Outcome, type Stats } from '../game/engine'
+import { dayStreak, shareText, type Game, type Outcome, type Stats } from '../game/engine'
+import { downloadCard, shareResult, type CardData } from '../game/share'
 import { sfx } from '../game/sfx'
 
 function useCountdownToMidnight() {
@@ -50,24 +51,19 @@ export function ResultScreen({
     return () => c.stop()
   }, [count, points])
 
+  const card: CardData = {
+    kicker: game.mode === 'daily' ? `Daily #${game.dayNumber}` : 'Quick play',
+    title: won ? 'Case closed.' : 'They fooled me.',
+    won,
+    trail: game.history.map((h) => h.wasAI),
+    lines: [`${points.toLocaleString()} points`, dayStreak(stats) > 1 ? `🔥 ${dayStreak(stats)}-day streak` : won ? `Both AIs caught in ${game.history.length} votes` : 'The AIs got away'],
+  }
   const share = async () => {
     sfx.tap()
-    const text = shareText(game, outcome, points)
-    const url = window.location.href.split('#')[0]
-    try {
-      if (navigator.share) {
-        await navigator.share({ text: `${text}\n${url}` })
-        return
-      }
-    } catch {
-      /* user cancelled or unsupported; fall back to clipboard */
-    }
-    try {
-      await navigator.clipboard.writeText(`${text}\n${url}`)
+    const res = await shareResult(shareText(game, outcome, points), card)
+    if (res === 'copied') {
       setCopied(true)
       window.setTimeout(() => setCopied(false), 1800)
-    } catch {
-      /* ignore */
     }
   }
 
@@ -118,7 +114,7 @@ export function ResultScreen({
         {[
           [stats.played, 'played'],
           [`${winPct}%`, 'win rate'],
-          [stats.streak, 'streak'],
+          [`🔥 ${dayStreak(stats)}`, 'day streak'],
           [stats.best.toLocaleString(), 'best'],
         ].map(([v, l]) => (
           <div key={l as string} className="stat">
@@ -154,6 +150,9 @@ export function ResultScreen({
             Home
           </motion.button>
         </div>
+        <button className="link-btn save-card" onClick={() => void downloadCard(card)}>
+          Save result image
+        </button>
         {game.mode === 'daily' && <p className="muted small center">Next daily in {countdown}</p>}
       </motion.div>
     </Screen>

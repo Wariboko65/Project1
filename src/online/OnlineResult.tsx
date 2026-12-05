@@ -3,7 +3,8 @@ import { useEffect, useRef, useState } from 'react'
 import { Avatar } from '../components/Avatar'
 import { Confetti } from '../components/Confetti'
 import { Screen } from '../components/Screen'
-import { recordOutcome } from '../game/engine'
+import { dayStreak, loadStats, recordOutcome, recordPlayedToday } from '../game/engine'
+import { downloadCard, shareResult, type CardData } from '../game/share'
 import { sfx } from '../game/sfx'
 import type { ClientMsg, RoomView } from '../shared/protocol'
 
@@ -29,9 +30,10 @@ export function OnlineResult({
   useEffect(() => {
     if (!result) return
     won ? sfx.win() : sfx.lose()
-    if (solo && !recorded.current) {
+    if (!recorded.current) {
       recorded.current = true
-      recordOutcome(won, result.score ?? 0, false)
+      if (solo) recordOutcome(won, result.score ?? 0, false)
+      else recordPlayedToday()
     }
     if (result.score !== null) {
       const c = animate(count, result.score, { duration: 1.4, ease: [0.22, 1, 0.36, 1], delay: 0.4 })
@@ -41,25 +43,28 @@ export function OnlineResult({
 
   if (!result) return null
 
+  const da = result.doubleAgent ? result.lineup.find((x) => x.seatId === result.doubleAgent!.seatId) : null
+  const daIsMe = !!result.doubleAgent && view.you.seatId === result.doubleAgent.seatId
+  const card: CardData = {
+    kicker: solo ? 'Quick play' : `${view.lobby.length} friends · Room ${view.code}`,
+    title: won ? 'Case closed.' : solo ? 'They fooled me.' : 'They fooled us.',
+    won,
+    trail: result.trail,
+    lines: [
+      result.score !== null ? `${result.score.toLocaleString()} points` : won ? 'Every AI caught' : 'The AIs got away',
+      daIsMe && result.doubleAgent?.won ? '😈 I was the Double Agent, and I won' : dayStreak(loadStats()) > 1 ? `🔥 ${dayStreak(loadStats())}-day streak` : `${result.trail.length} votes`,
+    ],
+  }
+
   const share = async () => {
     sfx.tap()
     const trail = result.trail.map((ai) => (ai ? '🤖' : '🙋')).join('')
     const verdict = won ? `Caught every AI in ${result.trail.length} votes` : 'The AIs got away'
     const text = `Who's the AI? ${solo ? '' : `(${view.lobby.length} friends) `}\n${trail}\n${verdict}${result.score !== null ? ` · ${result.score} pts` : ''}`
-    try {
-      if (navigator.share) {
-        await navigator.share({ text })
-        return
-      }
-    } catch {
-      /* fall back to clipboard */
-    }
-    try {
-      await navigator.clipboard.writeText(text)
+    const res = await shareResult(text, card)
+    if (res === 'copied') {
       setCopied(true)
       window.setTimeout(() => setCopied(false), 1800)
-    } catch {
-      /* ignore */
     }
   }
 
@@ -87,6 +92,23 @@ export function OnlineResult({
                 ? 'Every real player was voted out.'
                 : 'Out of lives: too many humans were voted out.'}
         </p>
+        {result.doubleAgent && da && (
+          <motion.p
+            className={`double-agent-result ${result.doubleAgent.won ? 'won' : ''}`}
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.6 }}
+          >
+            😈{' '}
+            {daIsMe
+              ? result.doubleAgent.won
+                ? 'You were the Double Agent, and they voted you out. You win!'
+                : "You were the Double Agent, but nobody fell for it."
+              : result.doubleAgent.won
+                ? `${da.realName ?? da.alias} was the Double Agent, and fooled you all.`
+                : `${da.realName ?? da.alias} was the Double Agent, but you never fell for it.`}
+          </motion.p>
+        )}
         {result.score !== null && (
           <div className="score">
             <motion.span className="score-num">{rounded}</motion.span>
@@ -101,7 +123,7 @@ export function OnlineResult({
           {result.lineup.map((s, i) => (
             <motion.div
               key={s.seatId}
-              className={`lineup-item ${s.kind === 'ai' ? 'ai' : ''}`}
+              className={`lineup-item ${s.kind === 'ai' ? 'ai' : ''} ${s.doubleAgent ? 'double' : ''}`}
               initial={{ opacity: 0, rotateY: 90 }}
               animate={{ opacity: 1, rotateY: 0 }}
               transition={{ delay: 0.7 + i * 0.12, type: 'spring', stiffness: 200, damping: 16 }}
@@ -109,7 +131,7 @@ export function OnlineResult({
               <Avatar suspect={{ id: s.seatId, color: s.color, face: s.face }} size={46} state={s.kind === 'ai' ? 'robot' : s.alive ? 'idle' : 'human-out'} />
               <span className="lineup-name">{s.alias}</span>
               <span className={`lineup-tag ${s.kind === 'ai' ? 'ai' : ''}`}>
-                {s.kind === 'ai' ? (s.alive ? 'AI · escaped' : 'AI · caught') : s.realName ? s.realName : 'human'}
+                {s.kind === 'ai' ? (s.alive ? 'AI · escaped' : 'AI · caught') : s.realName ? `${s.doubleAgent ? '😈 ' : ''}${s.realName}` : 'human'}
               </span>
             </motion.div>
           ))}
@@ -150,6 +172,9 @@ export function OnlineResult({
             Home
           </motion.button>
         </div>
+        <button className="link-btn save-card" onClick={() => void downloadCard(card)}>
+          Save result image
+        </button>
       </motion.div>
     </Screen>
   )

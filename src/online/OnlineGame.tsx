@@ -87,7 +87,7 @@ export function OnlineGame({
       </AnimatePresence>
       <AnimatePresence mode="wait">
         {view.phase === 'lobby' && <RoomLobby key="lobby" view={view} send={room.send} onLeave={exit} />}
-        {(view.phase === 'intro' || view.phase === 'answer' || view.phase === 'vote' || view.phase === 'reveal') && (
+        {(view.phase === 'intro' || view.phase === 'answer' || view.phase === 'grill' || view.phase === 'vote' || view.phase === 'reveal') && (
           <OnlinePlay key="play" view={view} send={room.send} now={room.now} onLeave={exit} />
         )}
         {view.phase === 'over' && (

@@ -213,6 +213,10 @@ export interface Stats {
   best: number
   lastDaily?: string
   lastDailyWin?: boolean
+  /** Days in a row with at least one game played. */
+  dayStreak?: number
+  bestDayStreak?: number
+  lastPlayedDay?: string
 }
 
 const STATS_KEY = 'wta.stats.v1'
@@ -231,8 +235,41 @@ export function recordResult(g: Game, outcome: Outcome, pts: number): Stats {
   return recordOutcome(outcome === 'win', pts, g.mode === 'daily')
 }
 
+/** The day streak as it stands today: it lapses after a full day without playing. */
+export function dayStreak(s: Stats): number {
+  if (!s.lastPlayedDay || !s.dayStreak) return 0
+  const today = todayKey()
+  const yesterday = todayKey(new Date(Date.now() - 86_400_000))
+  return s.lastPlayedDay === today || s.lastPlayedDay === yesterday ? s.dayStreak : 0
+}
+
+function bumpDay(s: Stats) {
+  const today = todayKey()
+  if (s.lastPlayedDay === today) return
+  s.dayStreak = dayStreak(s) + 1
+  s.bestDayStreak = Math.max(s.bestDayStreak ?? 0, s.dayStreak)
+  s.lastPlayedDay = today
+}
+
+function saveStats(s: Stats) {
+  try {
+    localStorage.setItem(STATS_KEY, JSON.stringify(s))
+  } catch {
+    /* ignore */
+  }
+}
+
+/** Party games don't change your solo stats, but they keep your day streak alive. */
+export function recordPlayedToday(): Stats {
+  const s = loadStats()
+  bumpDay(s)
+  saveStats(s)
+  return s
+}
+
 export function recordOutcome(won: boolean, pts: number, daily: boolean): Stats {
   const s = loadStats()
+  bumpDay(s)
   s.played += 1
   if (won) {
     s.wins += 1
@@ -245,10 +282,6 @@ export function recordOutcome(won: boolean, pts: number, daily: boolean): Stats 
     s.lastDaily = todayKey()
     s.lastDailyWin = won
   }
-  try {
-    localStorage.setItem(STATS_KEY, JSON.stringify(s))
-  } catch {
-    /* ignore */
-  }
+  saveStats(s)
   return s
 }
