@@ -228,18 +228,22 @@ export function loadStats(): Stats {
 }
 
 export function recordResult(g: Game, outcome: Outcome, pts: number): Stats {
+  return recordOutcome(outcome === 'win', pts, g.mode === 'daily')
+}
+
+export function recordOutcome(won: boolean, pts: number, daily: boolean): Stats {
   const s = loadStats()
   s.played += 1
-  if (outcome === 'win') {
+  if (won) {
     s.wins += 1
     s.streak += 1
   } else {
     s.streak = 0
   }
   s.best = Math.max(s.best, pts)
-  if (g.mode === 'daily') {
+  if (daily) {
     s.lastDaily = todayKey()
-    s.lastDailyWin = outcome === 'win'
+    s.lastDailyWin = won
   }
   try {
     localStorage.setItem(STATS_KEY, JSON.stringify(s))
