@@ -16,7 +16,7 @@ import {
   type RoomView,
   type ServerMsg,
 } from '../src/shared/protocol.ts'
-import { LIVE, PERSONAS, generateAnswer, generateReply, type Persona } from './ai.ts'
+import { LIVE, PERSONAS, generateAnswer, generateFollowups, generateReply, type Persona } from './ai.ts'
 
 // ---------- helpers ----------
 
@@ -123,6 +123,8 @@ export class Room {
   askDone = new Set<string>()
   askDeadline: number | null = null
   suggestions: string[] = []
+  suggestionsBySeat = new Map<string, string[]>()
+  suggestionsLoading = false
   exchanges: Exchange[] = []
   deadline: number | null = null
   deadlineKind: 'hard' | 'bonus' | null = null
@@ -358,6 +360,8 @@ export class Room {
     this.askDone.clear()
     this.askDeadline = null
     this.suggestions = []
+    this.suggestionsBySeat.clear()
+    this.suggestionsLoading = false
     this.exchanges = []
     this.deadline = null
     this.deadlineKind = null
@@ -456,8 +460,28 @@ export class Room {
     const now = Date.now()
     this.feedReadyAt = now + this.answerOrder.length * TIMING.perAnswerRevealMs + 600
     this.suggestions = shuffle(FOLLOWUPS).slice(0, 3).map((f) => f.q)
+    this.suggestionsBySeat.clear()
     this.exchanges = []
     this.askDone.clear()
+
+    // With live AI, write follow-ups about what each suspect actually said,
+    // while the answers are still typing in.
+    if (LIVE) {
+      this.suggestionsLoading = true
+      void generateFollowups(
+        this.question().prompt,
+        this.answerOrder.map((sid) => ({
+          seatId: sid,
+          name: this.seats.find((s) => s.id === sid)?.alias ?? '?',
+          answer: this.answers.get(sid)?.text ?? '…',
+        })),
+      ).then((map) => {
+        if (epoch !== this.epoch || this.phase !== 'grill') return
+        this.suggestionsLoading = false
+        if (map) this.suggestionsBySeat = map
+        this.broadcast()
+      })
+    }
 
     if (this.mode === 'solo') {
       // The detective asks one suspect one question; no clock in solo.
@@ -488,11 +512,14 @@ export class Room {
     for (const sid of picked) {
       const seat = this.seats.find((s) => s.id === sid)!
       if (seat.kind === 'human') continue
-      setTimeout(() => {
+      // Give live AI a few extra seconds to write questions about the answers.
+      const tryAsk = (tries: number) => {
         if (epoch !== this.epoch || this.phase !== 'grill') return
+        if (this.suggestionsLoading && tries < 5) return void setTimeout(() => tryAsk(tries + 1), 1500)
         this.botAsk(seat)
         this.broadcast()
-      }, this.feedReadyAt - now + 2000 + randomInt(6000))
+      }
+      setTimeout(() => tryAsk(0), this.feedReadyAt - now + 2000 + randomInt(6000))
     }
     // Real players who haven't asked by the ask deadline pass their turn.
     setTimeout(() => {
@@ -514,6 +541,9 @@ export class Room {
     if (!targets.length) return this.askDone.add(seat.id)
     const target = targets[randomInt(targets.length)]
     const used = new Set(this.exchanges.map((e) => e.question))
+    // Prefer a question about what the target actually said.
+    const tailored = (this.suggestionsBySeat.get(target.id) ?? []).filter((q) => !used.has(q))
+    if (tailored.length) return this.addExchange(seat.id, target, tailored[randomInt(tailored.length)])
     const options = FOLLOWUPS.filter((f) => !used.has(f.q))
     const f = (options.length ? options : FOLLOWUPS)[randomInt((options.length ? options : FOLLOWUPS).length)]
     this.addExchange(seat.id, target, f.q)
@@ -934,6 +964,8 @@ export class Room {
         .filter((e) => e.reply === null && !!p.seatId && e.targetSeatId === p.seatId)
         .map((e) => ({ id: e.id, askerSeatId: e.askerSeatId, question: e.question })),
       suggestions: this.suggestions,
+      suggestionsBySeat: Object.fromEntries(this.suggestionsBySeat),
+      suggestionsLoading: this.suggestionsLoading,
       askDeadline: this.askDeadline,
       asked: this.exchanges.length,
       replied: this.exchanges.filter((e) => e.reply !== null).length,

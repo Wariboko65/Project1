@@ -269,6 +269,22 @@ export function OnlinePlay({
           </div>
           {selName && (
             <div className="chips">
+              {g.suggestionsLoading && !(selected && g.suggestionsBySeat[selected]) && (
+                <span className="chip chip-loading">✨ Reading {selName}'s answer…</span>
+              )}
+              {(selected ? (g.suggestionsBySeat[selected] ?? []) : []).map((q) => (
+                <motion.button
+                  key={`t-${q}`}
+                  type="button"
+                  className="chip chip-tailored"
+                  initial={{ opacity: 0, scale: 0.85 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  whileTap={{ scale: 0.94 }}
+                  onClick={() => setAskDraft(q)}
+                >
+                  ✨ {q}
+                </motion.button>
+              ))}
               {g.suggestions.map((q) => (
                 <motion.button key={q} type="button" className="chip" whileTap={{ scale: 0.94 }} onClick={() => setAskDraft(q)}>
                   {q}
@@ -282,7 +298,7 @@ export function OnlinePlay({
               value={askDraft}
               onChange={(e) => setAskDraft(e.target.value)}
               maxLength={LIMITS.questionMax}
-              placeholder={selName ? `Ask ${selName} anything…` : 'Pick a suspect first'}
+              placeholder={selName ? `Type your own question for ${selName}…` : 'Pick a suspect first'}
               disabled={!selected}
               enterKeyHint="send"
               aria-label="Your question"

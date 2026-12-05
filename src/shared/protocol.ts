@@ -54,8 +54,12 @@ export interface GrillView {
   youAsk: boolean
   /** Questions waiting for your reply. */
   inbox: { id: string; askerSeatId: string | null; question: string }[]
-  /** Suggested questions for the asker. */
+  /** General suggested questions, for anyone. */
   suggestions: string[]
+  /** Questions about what each suspect actually said (live AI only). */
+  suggestionsBySeat: Record<string, string[]>
+  /** The tailored questions are still being written. */
+  suggestionsLoading: boolean
   askDeadline: number | null
   asked: number
   replied: number

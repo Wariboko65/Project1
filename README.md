@@ -42,6 +42,9 @@ Screen" to install it full-screen with its own icon.
    each round to question anyone, and the AIs and scripted players ask too, so
    asking doesn't give away who's human. If someone asks you, you reply.
    The questions and replies appear for everyone when voting starts.
+   With live AI on, the suggested questions (marked ✨) are written about what
+   each suspect actually said, and the bots ask those too. You can always type
+   your own question instead.
 3. **Vote** someone out.
 
 ### Extras
@@ -52,7 +55,7 @@ Screen" to install it full-screen with its own icon.
 - **Audience**: anyone who opens the link after the game started (or when the
   room is full) watches and votes for fun. Their picks show on the reveal, and
   they get a seat in the next game if there's room.
-- **📺 TV mode**: open the game on a TV, laptop or projector and tap
+- **📺 TV mode** (optional; phones work fine on their own): open the game on a TV, laptop or projector and tap
   "Play on a TV" (or go to `/?tv=CODE` to show a room you already made). The
   big screen shows a QR code and room code to join, the group chat, the
   interrogation, the reveal and the results, with sound. Everyone still plays

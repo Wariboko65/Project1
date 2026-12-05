@@ -45,7 +45,7 @@ export function TvEntryScreen({ initialCode, onStart, onBack }: { initialCode?: 
       </button>
       <h2 className="screen-title">📺 Play on a TV</h2>
       <p className="muted">
-        Open this on a TV, laptop or projector everyone can see. The game shows up big, and everyone plays on their own phone.
+        Optional extra: open this on a TV, laptop or projector everyone can see. The game shows up big, and everyone still plays on their own phone. Phones work fine without it.
       </p>
       <motion.button
         className="btn btn-primary btn-xl"

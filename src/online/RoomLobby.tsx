@@ -123,7 +123,7 @@ export function RoomLobby({ view, send, onLeave }: { view: RoomView; send: (m: C
           </p>
         )}
         <p className="muted small tv-hint">
-          📺 Got a TV or laptop? Open <b>{tvLink(view.code).replace(/^https?:\/\//, '')}</b> on it to show the game on the big screen.
+          📺 Optional: everyone can play on their phones as normal. If you've got a TV or laptop, open <b>{tvLink(view.code).replace(/^https?:\/\//, '')}</b> on it to show the game on the big screen.
         </p>
         {view.audienceCount > 0 && <p className="muted small">👀 {view.audienceCount} watching. They'll get a seat next game if there's room.</p>}
       </div>

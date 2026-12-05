@@ -1951,3 +1951,17 @@ h3 {
   font-size: 13px;
   margin: 18px 0 4px;
 }
+.chip-tailored {
+  border-color: rgba(198, 255, 61, 0.45);
+  background: rgba(198, 255, 61, 0.08);
+}
+.chip-loading {
+  color: var(--muted);
+  border-style: dashed;
+  animation: chip-pulse 1.2s ease-in-out infinite;
+}
+@keyframes chip-pulse {
+  50% {
+    opacity: 0.5;
+  }
+}

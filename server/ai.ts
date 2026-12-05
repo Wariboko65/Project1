@@ -108,7 +108,7 @@ function clean(text: string): string {
     .slice(0, 160)
 }
 
-async function callModel(system: string, prompt: string): Promise<{ text: string; tell: string }> {
+async function callJson(system: string, prompt: string, schema: Record<string, unknown>): Promise<unknown> {
   if (!client) throw new Error('offline')
   const response = await client.beta.messages.create({
     model: MODEL,
@@ -117,7 +117,7 @@ async function callModel(system: string, prompt: string): Promise<{ text: string
     fallbacks: 'default',
     output_config: {
       effort: 'low',
-      format: { type: 'json_schema', schema: OUTPUT_SCHEMA },
+      format: { type: 'json_schema', schema },
     },
     system,
     messages: [{ role: 'user', content: prompt }],
@@ -125,7 +125,11 @@ async function callModel(system: string, prompt: string): Promise<{ text: string
   if (response.stop_reason === 'refusal') throw new Error('model declined')
   const block = response.content.find((b) => b.type === 'text')
   if (!block || block.type !== 'text') throw new Error('no text in response')
-  const parsed = JSON.parse(block.text) as { answer?: unknown; tell?: unknown }
+  return JSON.parse(block.text)
+}
+
+async function callModel(system: string, prompt: string): Promise<{ text: string; tell: string }> {
+  const parsed = (await callJson(system, prompt, OUTPUT_SCHEMA)) as { answer?: unknown; tell?: unknown }
   const text = typeof parsed.answer === 'string' ? clean(parsed.answer) : ''
   const tell = typeof parsed.tell === 'string' ? parsed.tell.trim().slice(0, 90) : ''
   if (!text) throw new Error('empty answer')
@@ -173,5 +177,73 @@ Someone in the chat now asks you: ${ctx.followup}`
   } catch (err) {
     logFallback(err)
     return { ...fallback(), source: 'bank' }
+  }
+}
+
+// ---------- Follow-up questions about what each player said ----------
+
+const FOLLOWUP_SYSTEM = `You help run "Who's the AI?", a party game in a group chat. Everyone answered the same question; some of them are secretly AIs.
+Now players get to interrogate each other. For each player, write follow-up questions that dig into what THEY said, the way a nosy friend would in a group chat, to test whether the answer came from real life.
+
+Good follow-ups:
+- Point at a specific detail in their answer ("wait which cafe was that", "how long ago was the puddle thing").
+- Ask for a concrete detail only someone who lived it would know (a name, a place, a time, what happened next).
+- Short and casual: lowercase, at most 12 words, no emojis needed.
+- Playful, never mean, PG-13.
+If an answer is just "…" or empty, ask why they went quiet.
+
+Reply with JSON only: one entry per player, using their name exactly as given, each with exactly 2 questions.`
+
+const FOLLOWUP_SCHEMA = {
+  type: 'object',
+  properties: {
+    players: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          name: { type: 'string' },
+          questions: { type: 'array', items: { type: 'string' } },
+        },
+        required: ['name', 'questions'],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ['players'],
+  additionalProperties: false,
+} as const
+
+/**
+ * Suggested follow-up questions for each seat, written about that seat's own
+ * answer. Returns null when live AI is off or the call fails (the game then
+ * uses its built-in questions).
+ */
+export async function generateFollowups(
+  question: string,
+  entries: { seatId: string; name: string; answer: string }[],
+): Promise<Map<string, string[]> | null> {
+  if (!client || entries.length === 0) return null
+  try {
+    const prompt = `The question was: ${question}
+
+Answers:
+${entries.map((e) => `- ${e.name}: ${e.answer}`).join('\n')}`
+    const parsed = (await callJson(FOLLOWUP_SYSTEM, prompt, FOLLOWUP_SCHEMA)) as { players?: { name?: unknown; questions?: unknown }[] }
+    const out = new Map<string, string[]>()
+    for (const p of parsed.players ?? []) {
+      const entry = entries.find((e) => typeof p.name === 'string' && e.name.toLowerCase() === p.name.trim().toLowerCase())
+      if (!entry || !Array.isArray(p.questions)) continue
+      const qs = p.questions
+        .filter((q): q is string => typeof q === 'string')
+        .map((q) => clean(q).slice(0, 100))
+        .filter(Boolean)
+        .slice(0, 2)
+      if (qs.length) out.set(entry.seatId, qs)
+    }
+    return out.size ? out : null
+  } catch (err) {
+    logFallback(err)
+    return null
   }
 }
