@@ -1,0 +1,14 @@
+{
+  "name": "Who's the AI?",
+  "short_name": "Who's the AI",
+  "description": "Six players answer. Two of them aren't human. Find the AIs.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#07070f",
+  "theme_color": "#07070f",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}
