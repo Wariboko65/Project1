@@ -64,6 +64,10 @@ Screen" to install it full-screen with its own icon.
   interrogation, the reveal and the results, with sound. Everyone still plays
   on their phones, and the first phone to join is the host. The TV never gets a
   seat or a vote, and it reconnects by itself if the page is refreshed.
+- **54 questions, fresh first**: each device remembers which questions it has
+  played, and new games lead with ones you haven't seen. In a room with friends
+  the game picks questions nobody in the room has had yet. (The Daily stays the
+  same for everyone.)
 - **Day streaks**: 🔥 counts the days in a row you've played (any mode).
 - **Share image**: "Share result" sends a picture card plus the emoji text
   where the phone supports it; "Save result image" downloads it.

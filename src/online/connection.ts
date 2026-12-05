@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { loadSeen } from '../game/seen'
 import type { ClientMsg, Difficulty, RoomMode, RoomView, ServerMsg } from '../shared/protocol'
 
 export type OnlineIntent =
@@ -118,9 +119,9 @@ export function useRoom(intent: OnlineIntent) {
         const msg: ClientMsg = s
           ? { t: 'resume', code: s.code, token: s.token }
           : intent.kind === 'create'
-            ? { t: 'create', name: intent.name, mode: intent.mode, difficulty: intent.difficulty, display: intent.display }
+            ? { t: 'create', name: intent.name, mode: intent.mode, difficulty: intent.difficulty, display: intent.display, seen: loadSeen() }
             : intent.kind === 'join'
-              ? { t: 'join', code: intent.code, name: intent.name, display: intent.display }
+              ? { t: 'join', code: intent.code, name: intent.name, display: intent.display, seen: loadSeen() }
               : { t: 'resume', code: intent.code, token: intent.token }
         socket.send(JSON.stringify(msg))
       }

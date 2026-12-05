@@ -3,6 +3,8 @@
 // human, but each carries a subtle "tell" that is revealed after elimination,
 // so every game also teaches players how to spot machine-written text.
 
+import { MORE_QUESTIONS } from './questions-more.ts'
+
 export interface AIAnswer {
   text: string
   tell: string
@@ -15,7 +17,7 @@ export interface Question {
   ai: AIAnswer[]
 }
 
-export const QUESTIONS: Question[] = [
+const BASE_QUESTIONS: Question[] = [
   {
     id: 'breakfast',
     prompt: 'What did you have for breakfast today?',
@@ -242,6 +244,8 @@ export const QUESTIONS: Question[] = [
   },
 ]
 
+export const QUESTIONS: Question[] = [...BASE_QUESTIONS, ...MORE_QUESTIONS]
+
 export const NAMES = [
   'Ada', 'Kofi', 'Mira', 'Jun', 'Tolu', 'Sam', 'Zara', 'Leo', 'Nia', 'Ravi',
   'Ines', 'Theo', 'Amara', 'Kai', 'Lena', 'Obi', 'Yuki', 'Dami', 'Rosa', 'Eli',
@@ -274,6 +278,8 @@ export const HUMAN_PROTESTS = [
 
 export interface Followup {
   q: string
+  /** Round question this one repeats, so it isn't suggested in that round. */
+  sameAs?: string
   /** How real people answered it. */
   human: string[]
   /** How the AIs answered it, with what gives them away. */
@@ -284,6 +290,7 @@ export interface Followup {
 export const FOLLOWUPS: Followup[] = [
   {
     q: 'what did you have for breakfast today?',
+    sameAs: 'breakfast',
     human: ['nothing. coffee counts right', 'leftover jollof straight from the pot', 'half a banana and regret', 'cereal at 2pm does that count'],
     ai: [
       { text: 'Just a quick bowl of oatmeal with some fresh berries, nothing too fancy!', tell: 'A healthy breakfast, described like an ad' },
@@ -292,6 +299,7 @@ export const FOLLOWUPS: Followup[] = [
   },
   {
     q: "what's on your lock screen right now?",
+    sameAs: 'lock-screen',
     human: ['my dog mid-sneeze', 'a blurry pic of my nephew', 'the default one i never changed it', 'a screenshot of a meme i forgot about'],
     ai: [
       { text: 'A beautiful sunset photo I took on vacation last year.', tell: 'Generic, postcard-perfect detail' },
@@ -332,6 +340,7 @@ export const FOLLOWUPS: Followup[] = [
   },
   {
     q: 'what song is stuck in your head?',
+    sameAs: 'stuck-song',
     human: ['that tiktok sound, you know the one', 'baby shark. my kid. please help', 'the jingle from the bank ad', 'nothing, its very quiet up there'],
     ai: [
       { text: 'Probably a classic like "Bohemian Rhapsody", it never gets old!', tell: 'The safest song choice in history' },

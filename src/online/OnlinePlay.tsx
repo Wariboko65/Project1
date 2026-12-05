@@ -2,6 +2,7 @@ import { AnimatePresence, motion, useAnimationControls } from 'framer-motion'
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Avatar } from '../components/Avatar'
 import { AnswerFeed, Hud, QuestionCard, RevealOverlay, SuspectStrip, VoteDock, type SeatLike } from '../components/GameParts'
+import { markSeen } from '../game/seen'
 import { sfx } from '../game/sfx'
 import { LIMITS, TIMING, type ClientMsg, type RoomView } from '../shared/protocol'
 import { useTicker } from './connection'
@@ -57,6 +58,10 @@ export function OnlinePlay({
   useEffect(() => {
     if (v.phase === 'intro') sfx.pop()
   }, [v.phase, v.round])
+
+  useEffect(() => {
+    if (v.question) markSeen(v.question.id)
+  }, [v.question?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Reveal: suspense first, then the verdict.
   const revealRef = useRef(reveal)

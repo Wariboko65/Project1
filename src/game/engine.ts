@@ -1,3 +1,4 @@
+import { freshFirst, loadSeen } from './seen'
 import { NAMES, PALETTE, QUESTIONS, type Question } from './content'
 
 // ---------- Seeded randomness (so the Daily puzzle is identical for everyone) ----------
@@ -129,7 +130,8 @@ export function newGame(mode: Mode): Game {
     seedLabel,
     dayNumber: dayNumber(),
     suspects,
-    questionOrder: shuffle(QUESTIONS, rng),
+    // Daily is the same for everyone; other games lead with questions this device hasn't played.
+    questionOrder: mode === 'daily' ? shuffle(QUESTIONS, rng) : freshFirst(shuffle(QUESTIONS, rng), loadSeen()),
     round: 1,
     lives: START_LIVES,
     answers: [],

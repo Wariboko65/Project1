@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AnswerFeed, Hud, QuestionCard, RevealOverlay, SuspectStrip, VoteDock, type SeatLike } from '../components/GameParts'
 import { HUMAN_PROTESTS } from '../game/content'
 import { AI_COUNT, START_LIVES, VOTE_SECONDS, currentQuestion, eliminate, nextRound, type Answer, type Game, type Outcome, type Suspect } from '../game/engine'
+import { markSeen } from '../game/seen'
 import { sfx } from '../game/sfx'
 
 type Phase = 'intro' | 'answering' | 'voting' | 'suspense' | 'reveal'
@@ -51,6 +52,10 @@ export function PlayScreen({
   const seats = useMemo(() => game.suspects.map(toSeat), [game.suspects])
   const byId = useMemo(() => Object.fromEntries(seats.map((s) => [s.id, s])), [seats])
   const caught = game.suspects.filter((s) => s.isAI && !s.alive).length
+
+  useEffect(() => {
+    if (game.mode !== 'daily') markSeen(question.id)
+  }, [question.id, game.mode])
 
   useEffect(() => {
     if (phase !== 'intro') return

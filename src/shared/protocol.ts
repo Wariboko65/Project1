@@ -167,8 +167,8 @@ export interface RoomView {
 }
 
 export type ClientMsg =
-  | { t: 'create'; name: string; mode: RoomMode; difficulty?: Difficulty; display?: boolean }
-  | { t: 'join'; code: string; name: string; display?: boolean }
+  | { t: 'create'; name: string; mode: RoomMode; difficulty?: Difficulty; display?: boolean; seen?: string[] }
+  | { t: 'join'; code: string; name: string; display?: boolean; seen?: string[] }
   | { t: 'resume'; code: string; token: string }
   | { t: 'start' }
   | { t: 'settings'; difficulty?: Difficulty; doubleAgent?: boolean }

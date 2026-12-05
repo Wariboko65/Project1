@@ -54,6 +54,8 @@ interface Player {
   audience: boolean
   /** A shared TV screen: shows the game, never plays. */
   display: boolean
+  /** Question ids this player's device has already played, oldest first. */
+  seen: string[]
 }
 
 type SeatKind = 'human' | 'ai' | 'filler'
@@ -133,6 +135,8 @@ export class Room {
   styleSamples: string[] = []
   caughtTells: string[] = []
   doubleAgentWon = false
+  /** Question ids already played in this room, across games. */
+  playedHere: string[] = []
   outcome: 'win' | 'lose' | null = null
   endReason: 'caught' | 'lives' | 'rounds' | 'no-voters' = 'caught'
   lastActive = Date.now()
@@ -148,11 +152,12 @@ export class Room {
 
   // ----- connection management -----
 
-  addPlayer(name: string, socket: WebSocket, display = false): Player | string {
+  addPlayer(name: string, socket: WebSocket, display = false, seenRaw?: unknown): Player | string {
+    const seen = Array.isArray(seenRaw) ? seenRaw.filter((x): x is string => typeof x === 'string' && x.length <= 32).slice(-80) : []
     if (display) {
       if (this.mode !== 'party') return 'Only friend rooms can be shown on a TV.'
       if ([...this.players.values()].filter((p) => p.display).length >= 4) return 'Too many screens on this room.'
-      const p: Player = { id: id(), token: token(), name: 'TV', socket, seatId: null, joinedAt: Date.now(), audience: false, display: true }
+      const p: Player = { id: id(), token: token(), name: 'TV', socket, seatId: null, joinedAt: Date.now(), audience: false, display: true, seen: [] }
       this.players.set(p.id, p)
       this.touch()
       return p
@@ -166,7 +171,7 @@ export class Room {
     let n = 2
     const taken = () => [...this.players.values()].some((p) => !p.display && p.name.toLowerCase() === unique.toLowerCase())
     while (taken()) unique = `${clean} ${n++}`
-    const p: Player = { id: id(), token: token(), name: unique, socket, seatId: null, joinedAt: Date.now(), audience, display: false }
+    const p: Player = { id: id(), token: token(), name: unique, socket, seatId: null, joinedAt: Date.now(), audience, display: false, seen }
     this.players.set(p.id, p)
     if (!this.hostId && !audience) this.hostId = p.id
     this.touch()
@@ -337,7 +342,7 @@ export class Room {
     this.askPointer = 0
     this.doubleAgentWon = false
 
-    this.questionOrder = shuffle(QUESTIONS)
+    this.questionOrder = this.freshQuestions(players)
     this.round = 1
     this.lives = MAX_LIVES
     this.history = []
@@ -347,9 +352,38 @@ export class Room {
     this.startIntro()
   }
 
+  /**
+   * Questions nobody here has played come first. Then the ones fewest players
+   * have seen, and among those the ones seen longest ago.
+   */
+  private freshQuestions(players: Player[]): Question[] {
+    // This room's own earlier games count too, even if a device forgot.
+    const roomSeen = new Set(this.playedHere)
+    const score = (q: Question) => {
+      let seenBy = roomSeen.has(q.id) ? players.length + 1 : 0
+      let recency = 0
+      for (const p of players) {
+        const i = p.seen.indexOf(q.id)
+        if (i >= 0) {
+          seenBy++
+          recency = Math.max(recency, i + 1)
+        }
+      }
+      return seenBy * 1000 + recency
+    }
+    return shuffle(QUESTIONS)
+      .map((q, i) => ({ q, i, s: score(q) }))
+      .sort((a, b) => a.s - b.s || a.i - b.i)
+      .map((x) => x.q)
+  }
+
   private startIntro() {
     this.epoch++
     this.phase = 'intro'
+    if (this.questionOrder.length) {
+      const qid = this.question().id
+      if (!this.playedHere.includes(qid)) this.playedHere.push(qid)
+    }
     this.answers.clear()
     this.answerOrder = []
     this.votes.clear()
@@ -459,7 +493,9 @@ export class Room {
     this.answerOrder = shuffle(alive.filter((s) => this.answers.has(s.id)).map((s) => s.id))
     const now = Date.now()
     this.feedReadyAt = now + this.answerOrder.length * TIMING.perAnswerRevealMs + 600
-    this.suggestions = shuffle(FOLLOWUPS).slice(0, 3).map((f) => f.q)
+    const qid = this.question().id
+    const followups = FOLLOWUPS.filter((f) => f.sameAs !== qid)
+    this.suggestions = shuffle(followups).slice(0, 3).map((f) => f.q)
     this.suggestionsBySeat.clear()
     this.exchanges = []
     this.askDone.clear()
@@ -544,8 +580,9 @@ export class Room {
     // Prefer a question about what the target actually said.
     const tailored = (this.suggestionsBySeat.get(target.id) ?? []).filter((q) => !used.has(q))
     if (tailored.length) return this.addExchange(seat.id, target, tailored[randomInt(tailored.length)])
-    const options = FOLLOWUPS.filter((f) => !used.has(f.q))
-    const f = (options.length ? options : FOLLOWUPS)[randomInt((options.length ? options : FOLLOWUPS).length)]
+    const pool = FOLLOWUPS.filter((f) => f.sameAs !== this.question().id)
+    const options = pool.filter((f) => !used.has(f.q))
+    const f = (options.length ? options : pool)[randomInt((options.length ? options : pool).length)]
     this.addExchange(seat.id, target, f.q)
   }
 
