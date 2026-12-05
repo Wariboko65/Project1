@@ -3,6 +3,7 @@ import type { WebSocket } from 'ws'
 import { HUMAN_PROTESTS, NAMES, PALETTE, QUESTIONS, type Question } from '../src/game/content.ts'
 import {
   LIMITS,
+  RULES,
   TIMING,
   type ClientMsg,
   type Difficulty,
@@ -101,6 +102,7 @@ export class Room {
   styleSamples: string[] = []
   caughtTells: string[] = []
   outcome: 'win' | 'lose' | null = null
+  endReason: 'caught' | 'lives' | 'rounds' | 'no-voters' = 'caught'
   lastActive = Date.now()
   private timer: NodeJS.Timeout | null = null
   /** Bumped whenever a round changes, so late async AI results are ignored. */
@@ -233,7 +235,8 @@ export class Room {
     for (const p of [...this.players.values()]) if (!p.socket) this.players.delete(p.id)
     const players = [...this.players.values()]
     const humanSeats = this.mode === 'party' ? players.length : 0
-    const aiCount = humanSeats >= 5 ? 3 : 2
+    // At most 2 AIs, and never more AIs than real players.
+    const aiCount = this.mode === 'solo' ? RULES.maxAI : Math.min(RULES.maxAI, humanSeats)
     const fillers = this.mode === 'solo' ? 6 - aiCount : Math.max(0, 5 - humanSeats - aiCount)
 
     const realNames = new Set(players.map((p) => p.name.toLowerCase()))
@@ -419,8 +422,11 @@ export class Room {
       if (this.players.has(pid)) tallyMap.set(sid, (tallyMap.get(sid) ?? 0) + 1)
     }
     const tally = [...tallyMap.entries()].map(([seatId, votes]) => ({ seatId, votes })).sort((a, b) => b.votes - a.votes)
-    const top = tally[0]
-    const hung = !top || (tally[1] && tally[1].votes === top.votes)
+    // Most votes leaves. A tie is broken at random so the game always moves on.
+    const leaders = tally.length ? tally.filter((x) => x.votes === tally[0].votes) : []
+    const hung = leaders.length === 0
+    const tieBreak = leaders.length > 1
+    const chosen = leaders[randomInt(Math.max(1, leaders.length))]
 
     // Real-human and scripted-human answers teach the AIs how this room talks.
     for (const s of this.seats) {
@@ -430,9 +436,20 @@ export class Room {
     this.styleSamples = this.styleSamples.slice(-12)
 
     if (hung) {
-      this.reveal = { hung: true, seatId: null, wasAI: false, tell: null, realName: null, protest: null, tally, final: false }
+      this.reveal = {
+        hung: true,
+        seatId: null,
+        wasAI: false,
+        tell: null,
+        realName: null,
+        protest: null,
+        tally,
+        final: false,
+        tieBreak: false,
+        tiedSeatIds: [],
+      }
     } else {
-      const seat = this.seats.find((s) => s.id === top.seatId)!
+      const seat = this.seats.find((s) => s.id === chosen.seatId)!
       seat.alive = false
       const wasAI = seat.kind === 'ai'
       const answer = this.answers.get(seat.id)
@@ -453,13 +470,27 @@ export class Room {
         protest: !wasAI && !realName ? HUMAN_PROTESTS[randomInt(HUMAN_PROTESTS.length)] : null,
         tally,
         final: false,
+        tieBreak,
+        tiedSeatIds: tieBreak ? leaders.map((x) => x.seatId) : [],
       }
     }
 
     const aiLeft = this.seats.filter((s) => s.alive && s.kind === 'ai').length
     const humanVotersLeft = this.mode === 'solo' || this.seats.some((s) => s.alive && s.kind === 'human')
-    if (aiLeft === 0) this.outcome = 'win'
-    else if (this.lives <= 0 || !humanVotersLeft || this.round >= this.questionOrder.length) this.outcome = 'lose'
+    const maxRounds = Math.min(RULES.maxRounds, this.questionOrder.length)
+    if (aiLeft === 0) {
+      this.outcome = 'win'
+      this.endReason = 'caught'
+    } else if (this.lives <= 0) {
+      this.outcome = 'lose'
+      this.endReason = 'lives'
+    } else if (!humanVotersLeft) {
+      this.outcome = 'lose'
+      this.endReason = 'no-voters'
+    } else if (this.round >= maxRounds) {
+      this.outcome = 'lose'
+      this.endReason = 'rounds'
+    }
     this.reveal.final = this.outcome !== null
 
     this.phase = 'reveal'
@@ -528,6 +559,7 @@ export class Room {
       live: LIVE,
       phase: this.phase,
       round: this.round,
+      maxRounds: Math.min(RULES.maxRounds, this.questionOrder.length || RULES.maxRounds),
       lives: this.lives,
       maxLives: MAX_LIVES,
       aiTotal: this.seats.filter((s) => s.kind === 'ai').length,
@@ -567,6 +599,7 @@ export class Room {
         this.phase === 'over' && this.outcome
           ? {
               outcome: this.outcome,
+              reason: this.endReason,
               score: this.score(),
               trail: this.history.map((h) => h.wasAI),
               lineup: this.seats.map((s) => ({

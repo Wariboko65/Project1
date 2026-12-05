@@ -28,9 +28,11 @@ Screen" to install it full-screen with its own icon.
 - **Quick play**: you against 4 humans and 2 **live AI players**, which get fresh
   answers every game. If the server can't be reached it falls back to offline play.
 - **With friends**: 2–8 people join a room by code or link. Everyone gets a
-  **secret alias**, everyone types their own answers, and 2–3 AIs try to blend
-  into the group chat. The group votes together; voting out a real friend costs
-  a life. At the end, the reveal shows who was who.
+  **secret alias**, everyone types their own answers, and up to 2 AIs (never
+  more AIs than real players) try to blend into the group chat. The group votes
+  together; the most votes leaves, and a tied vote is settled at random, so the
+  game always moves on. Voting out a real friend costs a life, and the AIs win
+  if they're still hiding after 8 rounds. At the end, the reveal shows who was who.
 
 ## How the AI players work (`server/ai.ts`)
 

@@ -1436,3 +1436,7 @@ h3 {
 .live-pill {
   color: var(--lime);
 }
+
+.tie-note {
+  color: var(--cyan);
+}

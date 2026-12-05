@@ -78,7 +78,15 @@ export function OnlineResult({
         <h1 className={`result-title ${won ? '' : 'glitch'}`} data-text={won ? 'Case closed.' : 'They fooled you.'}>
           {won ? 'Case closed.' : 'They fooled you.'}
         </h1>
-        <p className="muted">{won ? `Every AI caught in ${result.trail.length} votes.` : 'The AIs outlasted the humans.'}</p>
+        <p className="muted">
+          {won
+            ? `Every AI caught in ${result.trail.length} votes.`
+            : result.reason === 'rounds'
+              ? `The AIs stayed hidden for all ${view.maxRounds} rounds.`
+              : result.reason === 'no-voters'
+                ? 'Every real player was voted out.'
+                : 'Out of lives: too many humans were voted out.'}
+        </p>
         {result.score !== null && (
           <div className="score">
             <motion.span className="score-num">{rounded}</motion.span>

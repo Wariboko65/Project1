@@ -251,7 +251,7 @@ export function OnlinePlay({
   let revealSub: ReactNode = ''
   if (reveal) {
     const seat = reveal.seatId ? realById[reveal.seatId] : null
-    if (reveal.hung) revealSub = 'The votes were split, so nobody leaves this round.'
+    if (reveal.hung) revealSub = 'Nobody voted, so nobody leaves this round.'
     else if (reveal.wasAI) revealSub = solo ? `You caught ${seat?.name}.` : `The room caught ${seat?.name}.`
     else if (seat?.isYou)
       revealSub = (
@@ -273,6 +273,10 @@ export function OnlinePlay({
       )
   }
   const canAdvance = solo || v.you.isHost
+  const tieText =
+    reveal?.tieBreak && reveal.tiedSeatIds.length > 1
+      ? `Tied vote between ${reveal.tiedSeatIds.map((id) => realById[id]?.name ?? '?').join(' and ')}, so one was picked at random.`
+      : null
   const tallyText =
     !solo && reveal && reveal.tally.length > 0
       ? 'Votes: ' + reveal.tally.map((x) => `${realById[x.seatId]?.name ?? '?'} ${x.votes}`).join(' · ')
@@ -289,7 +293,7 @@ export function OnlinePlay({
       </AnimatePresence>
       <motion.div animate={shake} className="play-inner">
         <Hud
-          title={v.round === 1 && v.phase === 'intro' ? (solo ? 'Quick play' : `Room ${v.code}`) : `Round ${v.round}`}
+          title={v.round === 1 && v.phase === 'intro' ? (solo ? 'Quick play' : `Room ${v.code}`) : `Round ${v.round} of ${v.maxRounds}`}
           lives={hudLives}
           maxLives={v.maxLives}
           aiTotal={v.aiTotal}
@@ -347,6 +351,7 @@ export function OnlinePlay({
             }}
             footer={
               <>
+                {tieText && <span className="tie-note">{tieText}</span>}
                 {tallyText && <span>{tallyText}</span>}
                 {!canAdvance && v.deadline && <span>{reveal.final ? 'Results' : 'Next round'} in {secsLeft}s</span>}
               </>

@@ -2,7 +2,7 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { useState } from 'react'
 import { Screen } from '../components/Screen'
 import { sfx } from '../game/sfx'
-import { LIMITS, type ClientMsg, type RoomView } from '../shared/protocol'
+import { LIMITS, RULES, type ClientMsg, type RoomView } from '../shared/protocol'
 import { inviteLink } from './connection'
 
 const initials = (name: string) =>
@@ -111,8 +111,9 @@ export function RoomLobby({ view, send, onLeave }: { view: RoomView; send: (m: C
 
       <div className="card how-card">
         <p>
-          Everyone gets a <b>secret alias</b>, and <b>{connected >= 5 ? 3 : 2} AIs</b> join the chat pretending to be one of you.
-          Answer like yourself, then vote together to find the machines.
+          Everyone gets a <b>secret alias</b>, and <b>{Math.min(RULES.maxAI, Math.max(connected, LIMITS.minPartyPlayers))} AIs</b> join the chat pretending to be one of
+          you. Answer like yourself, then vote together to find the machines. Most votes leaves; a tie is settled at random. Catch
+          both AIs within {RULES.maxRounds} rounds to win.
         </p>
       </div>
 

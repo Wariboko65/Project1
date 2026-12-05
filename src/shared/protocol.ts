@@ -48,6 +48,9 @@ export interface RevealView {
   tally: { seatId: string; votes: number }[]
   /** True when this reveal ends the game. */
   final: boolean
+  /** The top vote was tied, so one of the tied players was picked at random. */
+  tieBreak: boolean
+  tiedSeatIds: string[]
 }
 
 export interface LineupEntry {
@@ -67,6 +70,8 @@ export interface ResultView {
   score: number | null
   /** One entry per elimination, true when an AI was caught. */
   trail: boolean[]
+  /** Why the game ended. */
+  reason: 'caught' | 'lives' | 'rounds' | 'no-voters'
 }
 
 export interface YouView {
@@ -88,6 +93,7 @@ export interface RoomView {
   live: boolean
   phase: Phase
   round: number
+  maxRounds: number
   lives: number
   maxLives: number
   aiTotal: number
@@ -126,6 +132,13 @@ export type ClientMsg =
 export type ServerMsg =
   | { t: 'room'; view: RoomView }
   | { t: 'error'; message: string; fatal?: boolean }
+
+export const RULES = {
+  /** Never more than this many AIs in a game, and never more AIs than real players. */
+  maxAI: 2,
+  /** If the AIs are still hiding after this many rounds, they win. */
+  maxRounds: 8,
+} as const
 
 export const LIMITS = {
   nameMax: 16,
